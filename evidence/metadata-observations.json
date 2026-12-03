@@ -1,0 +1,22 @@
+{
+  "memcacheRpc": {
+    "revision": "409a63d3f5a89e2dfad49c59291b1026b56c8e84",
+    "abi": "Linux AArch64, glibc 2.35, libstdc++ ABI 0",
+    "keyLength": 156,
+    "valueBytes": 4096,
+    "startKeys": 5000,
+    "endKeys": 20000,
+    "metaHeapBytesPerKey": 973.09,
+    "localHeapBytesPerKey": 323.08
+  },
+  "localFsIndex": {
+    "revision": "7516850f0142d4b673d151c39039f6fd478c4407",
+    "sourceTree": "fca670e887771e9c5bcc46098b6743bcc46b049c",
+    "abi": "Linux x86-64, glibc 2.43, libstdc++ ABI 1",
+    "keyLength": 156,
+    "samples": [
+      {"keys": 6400, "buckets": 10273, "heapBytes": 2030624},
+      {"keys": 100000, "buckets": 172933, "heapBytes": 31787280}
+    ]
+  }
+}

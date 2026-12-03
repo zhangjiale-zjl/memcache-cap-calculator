@@ -1,0 +1,12 @@
+abi 0
+pointer 8
+platform x86_64 glibc 2.43
+meta-map 64 8
+lru-lists 24 8
+mem-obj-meta 136 8
+blobs-list 24 8
+mem-blob 136 8
+lease-clients 104 8
+active-lease 16 8
+blob-map 64 8
+mem-blob-desc 40 8

@@ -1,0 +1,532 @@
+(() => {
+"use strict";
+const catalog = JSON.parse(document.getElementById("mc-catalog").textContent);
+const profiles = new Map(catalog.map(p => [p.name, p]));
+const root = document.getElementById("mc-app");
+const part = id => document.getElementById("mc-" + id);
+const form = part("form");
+const fields = Object.fromEntries(Array.from(form.elements).filter(el => el.name).map(el => [el.name, el]));
+const MiB = 2 ** 20, GiB = 2 ** 30;
+const number = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:3});
+const money = new Intl.NumberFormat("zh-CN", {minimumFractionDigits:2, maximumFractionDigits:2});
+const memAbi = createBudgetAbi(memcacheProfile), ubsAbi = createBudgetAbi(ubsioProfile);
+const metaCosts = compileOwnership(metaServiceLayout, memAbi);
+const localCosts = compileOwnership(localServiceLayout, memAbi);
+const memCache = createMemcacheBudget(metaCosts, localCosts);
+const {priceGroups, scalePool} = createDramPoolBudget(memCache, align);
+const localFs = createLocalFsBudget(compileOwnership(localFsLayout, ubsAbi), distributeStorageKeys);
+const wcache = createWCacheBudget(compileOwnership(wcacheLayout, ubsAbi), distributeStorageKeys);
+renderMetadataBasis(document, metaCosts, localCosts, localFs, metadataObservations);
+const report = part("fs-report");
+if (location.protocol === "file:" && report.dataset.reportHref) {
+  report.href = report.dataset.reportHref;
+  report.target = "_blank";
+  report.rel = "noopener noreferrer";
+  report.textContent = "LocalFS 源码核算与实测报告 ↗";
+}
+function configureParallel(p,caps,read,changed) {
+  const degree=n=>n===1?"关闭":String(n);
+  const shared=sharedAttention(p);
+  const supportsDcp=caps.dcp!=="no" && (shared || p.kind==="kimi" || p.kind==="kimiSfa");
+  const sparse=p.kind==="sfa" || p.kind==="kimiSfa";
+  const tpLimit=Math.min(p.q,maxTensorParallelSize,p.tpLimit ?? maxTensorParallelSize);
+  const tpSizes=caps.tp==="no" ? [1] : parallelSizesUpTo(tpLimit).filter(n=>p.q%n===0 &&
+    (mla(p)||isV4(p)||p.h%n===0||n%p.h===0) && (!stateful(p)||p.kh%n===0&&p.vh%n===0));
+  const maxTp=tpSizes.at(-1);
+  const layerwise=caps.lw!=="no" && Number(read("lw",0))===1;
+  const maxPcp=caps.pcp==="no" || layerwise ? 1 : maxPrefillContextParallelSize;
+  const allowKvpp=shared && caps.kvpp!=="no" && !layerwise && maxTp*maxPcp>1;
+  let wantDcp=Number(read("dcp",1));
+  let kvpp=allowKvpp && wantDcp===1 && Number(read("kvpp",0))===1;
+  let wantTp=Number(read("tp",referenceTp(p))),wantPcp=Number(read("pcp",1));
+  if (kvpp && wantTp===1 && wantPcp===1) {
+    if (changed==="tp" || changed==="pcp") kvpp=false;
+    else if (maxTp>1) wantTp=tpSizes[1];
+    else wantPcp=2;
+  }
+  values(fields.tp,tpSizes,wantTp);
+  const ppSizes=caps.pp==="no" ? [1] : parallelSizesUpTo(p.L);
+  values(fields.pp,ppSizes,read("pp",1),degree);
+  fields.pp.title="主干共 "+p.L+" 层，当前模型最多可选 PP"+ppSizes.at(-1)+"。";
+  const tp=+fields.tp.value;
+  let pcpSizes=[1];
+  if(kvpp || (shared && supportsDcp)){
+    pcpSizes=parallelSizesUpTo(maxPcp);
+  }else if(pcpShardsState(p)){
+    pcpSizes=parallelSizesUpTo(maxPcp).filter(n=>p.kh%(tp*n)===0 && p.vh%(tp*n)===0);
+  }
+  values(fields.pcp,pcpSizes,wantPcp,degree);
+  const pcp=+fields.pcp.value;
+  const dcps=supportsDcp && !kvpp ? dcpSizesFor(tp,pcp,sparse) : [1];
+  if(changed==="tp" && wantDcp>1 && !dcps.includes(wantDcp) && pcp===wantPcp){
+    // Keep an active split on the same axis when changing TP.
+    wantDcp=pcp>1 ? pcp*tp : sparse ? tp : Math.min(tp,wantDcp);
+  }
+  values(fields.dcp,dcps,wantDcp,n=>n===1?"1（关闭）":String(n));
+  const dcp=+fields.dcp.value;
+  let dcpHelp="当前模型在此布局下使用 DCP1。";
+  if(kvpp) dcpHelp="KVPP 按层分片，使用 DCP1。";
+  else if(supportsDcp){
+    const rule=pcp>1 ? "联合启用时，DCP 可取 PCP 或 TP × PCP。" :
+      sparse ? "PCP=1 时，稀疏 SFA 开启 DCP 需要 DCP=TP。" : "PCP=1 时，DCP 必须整除 TP。";
+    dcpHelp="vLLM 默认 DCP=1。"+rule;
+    if(layouts[p.name]?.dcp>1) dcpHelp+=" 本页初值按实测配置取 DCP="+layouts[p.name].dcp+"。";
+  }
+  fields.dcp.title=fields.dcp.closest("label").title=dcpHelp;
+  const tpOrigin=layouts[p.name]?"实测配置":p.tutorialTp?"教程示例":"结构基线";
+  let tpHelp=tpOrigin+"的 TP 初值为 "+referenceTp(p);
+  if(caps.tp==="no"){
+    tpHelp=p.kind==="v41" && read("dtype","bf16")==="packed"
+      ? "长程 FP4 / 滑窗 FP8 使用 950DT 的缓存布局，当前支持矩阵限定为 TP1"
+      : "当前支持矩阵将张量并行度限定为 1";
+  }else if(isV4(p)){
+    tpHelp+="。该模型在 Ascend 上的 TP 上限为 "+p.tpLimit;
+  }else if(shared){
+    tpHelp+="。所选 TP 决定可用的 DCP 组合和 KVPP 分片数";
+  }
+  fields.tp.title=fields.tp.closest("label").title=tpHelp;
+  fields.pcp.closest("label").title=pcpShardsState(p)?"按头分片的循环状态使用 TP × PCP":
+    shared?"所选 PCP 决定联合 DCP 的可用度数。启用 KVPP 时，分片数为 TP × PCP":"同一前缀的普通 KV 块由 PCP rank 分工写入";
+  values(fields.kvpp,allowKvpp && dcp===1?[0,1]:[0],Number(kvpp),v=>v?"启用":"关闭");
+  const allowLayerwise=caps.lw!=="no" && !kvpp && pcp===1 && dcp<=tp;
+  values(fields.lw,allowLayerwise?[0,1]:[0],Number(layerwise),v=>v?"GVA Layerwise":"非 Layerwise");
+}
+function values(select,options,current,display=String) {
+  select.replaceChildren(...options.map(v=>new Option(display(v),String(v))));
+  select.value=options.some(v=>String(v)===String(current))?String(current):String(options[0]);
+  select.disabled=options.length<=1;
+}
+const quantityScales = {
+  capacity: {"": 1, g: 1, gib: 1, t: 1024, tib: 1024},
+  sequence: {"": 1, token: 1, tokens: 1, k: 1024}
+};
+function quantityValue(input) {
+  const match = /^\s*(\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i.exec(input.value);
+  if (!match) return NaN;
+  const scale = quantityScales[input.dataset.quantity][match[2].toLowerCase()];
+  const value = Number(match[1]) * scale;
+  return Number.isFinite(value) ? value : NaN;
+}
+function normalizeQuantity(input) {
+  const value = quantityValue(input);
+  if (Number.isFinite(value)) input.value = String(value);
+}
+function topo() {
+  const p = profiles.get(fields.model.value);
+  const tp = +fields.tp.value, pcp = +fields.pcp.value, pp = +fields.pp.value;
+  const draft = fields.speculative.checked ? p.speculative : null;
+  const checkpoints = p.kind === "glmHybrid" && tp === pp2.tp && pp === pp2.pp ? pp2.cp : layouts[p.name]?.cp ?? 4;
+  const t = {tp, pcp, pp, dcp:+fields.dcp.value, kvpp:+fields.kvpp.value ? tp*pcp : 0,
+    lw:+fields.lw.value, dtype:fields.dtype.value, idx:fields.idx.value, ssm:+fields.ssm.value,
+    draft, method:draft?.method ?? "none", k:draft?.tokens ?? 0, checkpoints, T:quantityValue(fields.sequence)};
+  t.block = effectiveBlock(p,t,fields.block.valueAsNumber);
+  return t;
+}
+function optionsFor(p,prefer={},changed="") {
+  const read=(k,def)=>prefer[k]??(fields[k]?.value||def);
+  const caps=modelCapabilities(p,read("dtype","bf16"));
+  configureParallel(p,caps,read,changed);
+  const tp=+fields.tp.value;
+  const supported = supportsDraft(p.speculative, tp, caps);
+  fields.speculative.disabled = !supported;
+  fields.speculative.closest("label").title = supported ? "" : "当前模型与并行配置没有可用的配套草稿布局";
+  if (!supported) fields.speculative.checked = false;
+  const source = part("draft-source");
+  source.hidden = !(fields.speculative.checked && p.speculative?.source);
+  if (source.hidden) source.removeAttribute("href");
+  else source.href = p.speculative.source;
+  const formats=mainFormats(p);
+  values(fields.dtype,formats,read("dtype",formats[0]),value=>formatLabel(p,value));
+  const indices=indexFormats(p,fields.dtype.value);
+  values(fields.idx,indices,read("idx",indices[0]),value=>labelDtype[value]||"无索引");
+  values(fields.ssm,stateful(p)?[2,4]:[0],read("ssm",p.stateBytes||0),v=>v===2?"BF16":v===4?"FP32":"无循环状态");
+}
+let activeGroups=[];
+const fmt=n=>number.format(n);
+const mem=n=>n==null?"—":n<1024?fmt(n)+" B":n<MiB?fmt(n/1024)+" KiB":n<GiB?fmt(n/MiB)+" MiB":fmt(n/GiB)+" GiB";
+const rangeLabel=(items,format)=>{if(!items.length)return "—";let min=Infinity,max=-Infinity;for(const v of items){min=Math.min(v,min);max=Math.max(v,max);}return format(min)+(min!==max?" – "+format(max):"");};
+function keySizeLabel(sizes) {
+  const label = rangeLabel(sizes, mem);
+  const [lower, upper] = label.split(" – ");
+  if (!upper) return label;
+  const [lowerValue, unit] = lower.split(" ");
+  return upper.endsWith(" " + unit) ? lowerValue + "–" + upper : label;
+}
+const output=(id,value)=>{const el=part(id);if(el.tagName==="OUTPUT")el.value=value;else el.textContent=value;};
+function configureModel(p) {
+  const layout = layouts[p.name];
+  fields.speculative.checked = Boolean(layout?.method && layout.method === p.speculative?.method);
+  fields.block.value = fields.block.defaultValue;
+  optionsFor(p, {
+    tp:referenceTp(p), pp:1, pcp:1, dcp:layout?.dcp ?? 1, kvpp:0,
+    lw:0, dtype:"bf16", idx:layout?.index ?? indexFormats(p,"bf16")[0],
+    ssm:p.stateBytes ?? 0
+  });
+}
+function tableRow(parent,values){
+  const row=document.createElement("tr");values.forEach((val,i)=>{const cell=document.createElement(i?"td":"th");if(!i)cell.scope="row";cell.textContent=val;row.appendChild(cell);});parent.appendChild(row);
+}
+function showKeySample(){
+  const g=activeGroups[+part("key-sample-group").value]||activeGroups[0], v=g?.variants[0];
+  output("key-sample",v?.key||"—");output("key-sample-size",v?"字符串 "+v.length+" B · 单份堆块 "+v.storage+" B":"—");
+}
+function storageShapes(groups, dramScenarios, hasLocalFs) {
+  const files = new Map();
+  for (const [i, group] of groups.entries()) {
+    if (group.count === 0) continue;
+    const value = group.region;
+    const variantCount = group.variants.length;
+    const dramCounts = dramScenarios.map(scenario => scenario ? scenario.nums[i] : 0);
+    group.variants.forEach((variant, rank) => {
+      const length = variant.length;
+      const shape = value + "/" + length;
+      let file = files.get(shape);
+      if (!file) {
+        const sizes = hasLocalFs ? localFs.file(value, length) : {value, length};
+        file = {...sizes, sequenceKeys: 0, dramKeys: [0, 0, 0]};
+        files.set(shape, file);
+      }
+      file.sequenceKeys += group.blocks;
+      dramCounts.forEach((count, scenario) => {
+        file.dramKeys[scenario] += Math.floor(count / variantCount) + Number(rank < count % variantCount);
+      });
+    });
+  }
+  return Array.from(files.values());
+}
+
+const localFsScenarios = [
+  ["high", "LocalFS 高水位"],
+  ["quota", "LocalFS 配额上限"],
+  ["sequence", "当前单序列全部落盘"]
+];
+
+function showLocalFsRows(results) {
+  const body = part("fs-rows");
+  body.replaceChildren();
+  for (const [name, label] of localFsScenarios) {
+    const total = results[name];
+    const quantities = total ? [total.keys, total.logical, total.blocks, total.directory, total.index] : [];
+    const cells = total ? [fmt(total.keys), ...quantities.slice(1).map(mem)] : Array(5).fill("—");
+    tableRow(body, [label, ...cells]);
+    const row = body.lastElementChild;
+    row.dataset.fsScenario = name;
+    quantities.forEach((value, i) => {
+      row.cells[i + 1].title = fmt(value) + (i === 0 ? " 个物理 Key" : " B");
+    });
+  }
+}
+
+function showProjectedIndexes(indexBytes) {
+  root.querySelectorAll("[data-fs-projected]").forEach((cell, i) => {
+    const bytes = indexBytes[i];
+    cell.textContent = mem(bytes);
+    cell.title = bytes == null ? "" : fmt(bytes) + " B";
+  });
+}
+
+function budgetBytes(id, bytes) {
+  const element = part(id);
+  element.value = mem(bytes);
+  element.title = bytes == null ? "" : fmt(bytes) + " B";
+}
+
+function renderBudget(dram, files, disk, wc, settings, message = "") {
+  const hasFs = settings.fs.enabled, hasWc = settings.wc.enabled;
+  const storageReady = (!hasFs || disk) && (!hasWc || wc);
+  const ready = Boolean(dram && storageReady && !message);
+  const landed = Boolean(dram && disk);
+  let lower = null, uniqueKeys = 0, uniqueBytes = 0;
+  if (ready) {
+    const counts = files.map((file, i) => {
+      const back = (disk?.counts[i] ?? 0) + (wc?.selected.counts[i] ?? 0);
+      const distinct = Math.max(file.dramKeys[1], back);
+      uniqueBytes += distinct * file.value; uniqueKeys += distinct;
+      return back;
+    });
+    lower = memCache.landing(files, counts);
+  }
+  const meta = ready ? dram.meta + lower.extraMeta : null;
+  const local = ready ? dram.local + lower.extraLocal : null;
+  const fsIndex = disk?.index ?? 0;
+  const ubsio = hasWc && storageReady ? fsIndex + wc.metadata : null;
+  const total = ready ? meta + local + (ubsio ?? 0) : null;
+  budgetBytes("budget-total",total);
+  budgetBytes("total-meta",meta);budgetBytes("total-local",local);
+  budgetBytes("total-ubsio", ubsio);
+  budgetBytes("dram-subtotal",dram ? dram.meta+dram.local : null);
+  budgetBytes("disk-meta",landed ? disk.extraMeta : null);
+  budgetBytes("disk-local",landed ? disk.extraLocal : null);
+  budgetBytes("disk-subtotal",landed ? disk.extraMeta + disk.extraLocal + fsIndex : null);
+  output("budget-common",lower ? fmt(lower.common) : "—");
+  for(const [id,bytes] of [["share-meta",meta],["share-local",local],["share-ubsio",ubsio]]){
+    part(id).style.width = total>0 ? (bytes??0)/total*100+"%" : "0%";
+  }
+  const dramGiB=quantityValue(fields.dram);
+  const ram=Number.isFinite(dramGiB)&&dramGiB>0&&dramGiB<=65536 ? Math.floor(dramGiB*GiB) : null;
+  const fsBytes=settings.fs.capacity == null ? null : Math.floor(settings.fs.capacity*GiB);
+  const wcBytes=settings.wc.capacity == null ? null : settings.wc.capacity*GiB;
+  const pools=ram!==null && wcBytes!==null ? ram+wcBytes : null;
+  budgetBytes("unique-bytes",ready ? uniqueBytes : null);output("unique-keys",ready ? fmt(uniqueKeys) : "—");
+  budgetBytes("configured-ram",pools);budgetBytes("host-ram",ready ? pools + total - (wc?.metadataInPool ?? 0) : null);
+  const dBlob=dram ? files.reduce((n,f)=>n+f.dramKeys[1]*f.value,0) : null;
+  const fBlob=disk ? files.reduce((n,f,i)=>n+disk.counts[i]*f.value,0) : null;
+  const table=[
+    ["dram",ram,dram ? Math.floor(ram*fields.high.valueAsNumber/100) : null,dram?.keys,dBlob],
+    ["wc",wcBytes,wc?.threshold,wc?.selected.keys,wc?.selected.blob],
+    ["fs",fsBytes,fsBytes===null ? null : localFs.limits(fsBytes).high,disk?.keys,fBlob]
+  ];
+  for(const [id,cap,water,count,blob] of table) {
+    budgetBytes("cap-"+id+"-configured",cap);
+    budgetBytes("cap-"+id+"-water",water??null);
+    output("cap-"+id+"-keys",count==null ? "—" : fmt(count));
+    budgetBytes("cap-"+id+"-blob",blob);
+  }
+}
+
+function clearLocalFs(reason) {
+  showProjectedIndexes([]);
+  for (const id of ["fs-keys", "fs-index", "fs-unit"]) output(id, "—");
+  output("fs-limits", "");
+  output("fs-file-note", reason);
+  part("fs-error").hidden = true;
+  part("fs-files").replaceChildren();
+  showLocalFsRows({});
+}
+
+function readStorageSettings() {
+  function readCapacity(input, max, integer) {
+    const n = quantityValue(input);
+    const valid = Number.isFinite(n) && n >= 0 && n <= max && (!integer || Number.isInteger(n));
+    input.setAttribute("aria-invalid", String(!valid));
+    return valid ? n : null;
+  }
+  const wcCapacity = readCapacity(fields.wcCapacity, 3072, true);
+  const wc = {enabled: wcCapacity > 0, capacity: wcCapacity};
+  const fsInput = fields.fsCapacity;
+  fsInput.disabled = !wc.enabled;
+  let fsCapacity = 0;
+  if (wc.enabled) {
+    fsCapacity = readCapacity(fsInput, 65536, false);
+  } else {
+    if (wcCapacity === 0) fsInput.value = "0";
+    fsInput.removeAttribute("aria-invalid");
+  }
+  const fs = {enabled: fsCapacity !== 0, capacity: fsCapacity};
+  const message = wcCapacity === null ? "WCache 池容量须为 0～3,072 个整 GiB，可输入 1.5T。"
+    : fsCapacity === null ? "LocalFS 总容量请输入 0～65,536 GiB，可输入 1.5T。" : "";
+  output("storage-error", message);
+  part("storage-error").hidden = !message;
+  if (part("localfs").hidden === fs.enabled) {
+    root.querySelectorAll("[data-fs-only], [data-fs-projected]").forEach(el => el.hidden = !fs.enabled);
+    if (!fs.enabled) clearLocalFs("");
+  }
+  root.querySelectorAll("[data-ubsio-only]").forEach(el => el.hidden = !wc.enabled);
+  part("ubsio-cap-group").rowSpan = fs.enabled ? 2 : 1;
+  part("common-line").hidden = !wc.enabled;
+  return {fs,wc,message};
+}
+
+function renderLocalFs(files, dramScenarios, capacity) {
+  const err = part("fs-error");
+  err.hidden = true;
+  try {
+    const results = {sequence: localFs.totals(files, files.map(file => file.sequenceKeys))};
+    const indexBytes = dramScenarios.map((scenario, i) =>
+      scenario ? localFs.indexBytes(files, files.map(file => file.dramKeys[i])) : null);
+    showProjectedIndexes(indexBytes);
+    const body = part("fs-files");
+    body.replaceChildren();
+    for (const file of files) {
+      tableRow(body, [file.sequenceKeys, file.value, file.length, file.footer, file.logical, file.blocks, file.index].map(fmt));
+    }
+    output("fs-unit", files.length ? rangeLabel(files.map(f => f.index), fmt) + " B/Key" : "—");
+    output("fs-file-note", files.length
+      ? "每文件追加 " + rangeLabel(files.map(f => f.footer), fmt) + " B 文件尾。文件逻辑大小按 UBSIO 容量指标计，数据块按每个文件分别对齐。"
+      : "当前序列尚无可落盘的完整物理 Key。");
+    if (capacity !== null) {
+      const diskBytes = Math.floor(capacity * GiB);
+      const {quota, high} = localFs.limits(diskBytes);
+      results.high = localFs.capacity(files, high, diskBytes);
+      results.quota = localFs.capacity(files, quota, diskBytes);
+      output("fs-limits", "文件系统总容量 " + mem(diskBytes) + " · 单 slot 逻辑配额 " + mem(quota) + " · 逻辑高水位 " + mem(high));
+    } else {
+      output("fs-limits", "请在参数区填写有效的文件系统容量。");
+    }
+    output("fs-keys", results.high ? fmt(results.high.keys) : "—");
+    output("fs-index", results.high ? mem(results.high.index) : "—");
+    showLocalFsRows(results);
+    return results.high ? {...results.high, ...memCache.landing(files, results.high.counts)} : null;
+  } catch (error) {
+    clearLocalFs(error.message);
+    err.hidden = false;
+    err.textContent = error.message;
+    output("fs-file-note", "");
+    return null;
+  }
+}
+
+function renderStorage(groups, scenarios, settings, dramIssue) {
+  const files = storageShapes(groups, scenarios, settings.fs.enabled);
+  let backendIssue = "";
+  if (settings.wc.enabled) {
+    if (files.some(f=>!Number.isSafeInteger(f.value)||f.value<1||f.value>0xffffffff)) backendIssue="本组 Blob 超出 UBSIO 支持的 1～4,294,967,295 B。";
+    else if (files.some(f=>f.length<1||f.length>255)) backendIssue="本组物理 Key 超出此版 UBSIO 支持的 1～255 B。";
+  }
+  let wc = null, disk = null;
+  if (settings.fs.enabled) {
+    if (backendIssue) clearLocalFs(backendIssue);
+    else disk = renderLocalFs(files, scenarios, settings.fs.capacity);
+  }
+  if (settings.wc.enabled && !backendIssue && files.length) {
+    wc = wcache.estimate(files, settings.wc.capacity * GiB, settings.fs.enabled, disk?.keys ?? 0);
+  }
+  const fsIssue = settings.fs.enabled && !part("fs-error").hidden ? part("fs-error").textContent : "";
+  const issue = backendIssue || fsIssue;
+  renderBudget(scenarios[1],files,disk,wc,settings,dramIssue || settings.message || issue);
+  return issue;
+}
+
+function clearPool(reason, settings){
+  budgetBytes("console-usage", null);
+  renderBudget(null, [], null, null, settings, reason);
+  if (!part("localfs").hidden) clearLocalFs(reason);
+  for (const id of ["key-value","key-size","sequence-value","sequence-allocation"]) budgetBytes(id,null);
+  activeGroups=[];for(const id of ["top-keys","top-meta","top-local","meta","local","key-length","basis-example","sequence-keys","sequence-allocation-keys"])output(id,"—");
+  output("chunk-keys","");
+  root.querySelectorAll("[data-scenario] td").forEach(td=>td.textContent="—");
+  part("groups").replaceChildren();part("group-empty").hidden=false;output("group-empty",reason);
+  part("summary-notice").hidden=false;output("summary-notice",reason);
+  part("key-sample-group").replaceChildren();part("key-sample-choice").hidden=true;showKeySample();
+  output("announce",reason);
+}
+function render(){
+  const settings = readStorageSettings();
+  const p=profiles.get(fields.model.value),t=topo();
+  const groupContext=p.name+" · TP "+t.tp+" · PP "+t.pp;
+  output("group-context",groupContext);
+  const measured=lookupMeasure(p,t);
+  const actual=measured && t.T===32768 && (!stateful(p)||t.checkpoints===(measured.cp||4));
+  const featureCaps=modelCapabilities(p,t.dtype);
+  part("glm-dcp-source").hidden=p.kind!=="sfa";
+  part("estimated-source").href=p.source;part("config-source").href=p.source;part("guide-source").href=p.guide;
+  output("basis-model",p.name);output("value-formula",kinds[p.kind]+"，按本 stage 的属主层、分片头、实际缓存行宽和组跨度求和。");
+  output("count-formula","各物理组单独 4 KiB 对齐，按参考序列各组的 Key 比例分配池容量。");
+  const basis=actual&&measured?.basis?measured.basis:"mc-estimated-basis";
+  for(const item of root.querySelectorAll("[data-model-layout]"))item.hidden=item.id!==basis;
+  const ref=stateful(p)?"每 32,768 token 按 "+t.checkpoints+" 个循环状态检查点计。":isV4(p)?"滑窗及压缩状态按参考保留策略计。":"";
+  const estimates=t.draft?.type==="external"||["msa","qsa","gdn","kimi","kimiSfa"].includes(p.kind)||isV4(p)&&t.pp>1;
+  output("estimated-description",kinds[p.kind]+"。目标模型的权重配置提供形状。物理对象按当前分组、精度、分片和保留策略估算。"+ref);
+  [ "low","high" ].forEach(k=>{const x=fields[k].valueAsNumber,v=Number.isFinite(x)?Math.max(0,Math.min(100,x)):0;part(k+"-fill").style.width=v+"%";part(k+"-tick").style.left=v+"%";output(k+"-label",(k==="low"?"低水位 ":"高水位 ")+v+"%");});
+  const dramGiB = quantityValue(fields.dram);
+  fields.dram.setAttribute("aria-invalid", String(!(dramGiB > 0 && dramGiB <= 65536)));
+  output("pool-label",Number.isFinite(dramGiB) ? fmt(dramGiB)+" GiB" : "—");
+  const validLength = Number.isSafeInteger(t.T) && t.T > 0 && t.T <= 16777216;
+  fields.sequence.setAttribute("aria-invalid", String(!validLength));
+  const err=part("errors");err.hidden=true;
+  try{
+    const requested=fields.block.valueAsNumber;
+    const blockError=blockInputError(p,t,requested);
+    fields.block.setAttribute("aria-invalid",String(Boolean(blockError)));
+    if(blockError) throw Error(blockError);
+    output("group-context",groupContext+" · "+fmt(t.block)+" token/块");
+    if(!validLength)throw Error("序列长度须为 1～16,777,216 个整 token，可输入 32K。");
+    const C=dramGiB,low=fields.low.valueAsNumber,high=fields.high.valueAsNumber;
+    const dramValid = C > 0 && C <= 65536 && Number.isInteger(low) && Number.isInteger(high) &&
+      low >= 0 && low < high && high <= 100;
+    if (!dramValid) {
+      err.hidden = false;
+      err.textContent = "DRAM 池容量范围为 (0, 65,536] GiB，水位应满足 0 ≤ 低水位 < 高水位 ≤ 100。";
+    }
+    if(featureCaps[t.lw?"lw":"pool"]==="no"){clearPool("模型支持矩阵将这条 MemCache 路径标为不支持。", settings);return;}
+    if(t.kvpp && stateful(p))throw Error("KVPP 需要单个完整 MLA/SFA 组。");
+    const raw=makeGroups(p,t);
+    addExternalDraft(p,t,raw);
+    const groups=priceGroups(layouts[p.name]?.model || p.name,t,raw);activeGroups=groups;
+    if(!groups.length){clearPool("本组参数没有有效的物理缓存组。", settings);return;}
+    const samples=groups.flatMap(g=>g.variants);
+    const total=groups.reduce((s,g)=>s+g.count,0);
+    const keySelect=part("key-sample-group"),which=keySelect.value;
+    values(keySelect,groups.map((_,i)=>i),which,i=>"PP"+groups[i].stage+" · 组"+groups[i].id+" "+groups[i].label);
+    part("key-sample-choice").hidden=groups.length<2;showKeySample();
+    output("meta",rangeLabel(samples.map(v=>v.meta),fmt));output("local",rangeLabel(samples.map(v=>v.local),fmt));
+    output("key-length","Key 长度 "+rangeLabel(samples.map(v=>v.length),fmt)+" B");
+    output("basis-example","Meta "+part("meta").value+" B/Key · Local "+part("local").value+" B/Key，哈希桶按 "+metaCosts.scenario("dram").allowance+" B/Key。");
+    for (const [id, bytes] of [["key-value", "net"], ["key-size", "alloc"]]) {
+      const sizes = groups.map(group => group[bytes]);
+      output(id, keySizeLabel(sizes));
+      part(id).title = rangeLabel(sizes, value => fmt(value) + " B");
+    }
+    output("chunk-keys",stateful(p)||isV4(p)?groups.length+" 个 stage/组条目":"每个逻辑块对应 "+fmt(groups.reduce((n,g)=>n+g.variants.length,0))+" 个物理 Key");
+    const keysPerSequence = fmt(total);
+    output("sequence-keys",keysPerSequence);
+    output("sequence-allocation-keys",keysPerSequence);
+    budgetBytes("sequence-value",groups.reduce((s,g)=>s+g.count*g.net,0));
+    budgetBytes("sequence-allocation",groups.reduce((s,g)=>s+g.count*g.alloc,0));
+    const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,Math.floor(C*GiB*w/100))) : [null,null,null];
+    const storageIssue = renderStorage(groups, scenarios, settings, dramValid ? "" : err.textContent);
+    ["low","high","full"].forEach((name,i)=>{
+      const v=scenarios[i];const data=v?[fmt(v.keys),money.format(v.used/GiB)+" GiB",money.format(v.meta/MiB)+" MiB",money.format(v.local/MiB)+" MiB"]:["—","—","—","—"];
+      root.querySelectorAll('[data-scenario="'+name+'"] td:not([data-fs-projected])').forEach((c,j)=>c.textContent=data[j]);
+    });
+    const v=scenarios[1];
+    budgetBytes("console-usage", v?.used ?? null);
+    output("top-keys",v?fmt(v.keys):"—");output("top-meta",v?money.format(v.meta/MiB)+" MiB":"—");output("top-local",v?money.format(v.local/MiB)+" MiB":"—");
+    const noBlocks = dramValid && !v ? "参考序列还没有可写入的完整块。" : "";
+    const notice = storageIssue || noBlocks;
+    part("summary-notice").hidden = !notice;
+    output("summary-notice",notice);
+    const tbody=part("groups");tbody.replaceChildren();part("group-empty").hidden=true;
+    groups.forEach((g,i)=>tableRow(tbody,["PP"+g.stage+" · 组"+g.id+" "+g.label,fmt(g.span)+" token",fmt(g.net)+" B",fmt(g.alloc)+" B",v?fmt(v.nums[i]):"—"]));
+    output("announce",notice || (v?"高水位 "+fmt(v.keys)+" 个物理 Key。":err.textContent));
+    if(estimates&&!actual){
+      const draftNote=t.draft?.type==="external"?"配套草稿按配套草稿的精度、分片和保留窗口计入末 stage。":"";
+      output("estimated-description",kinds[p.kind]+"。目标注意力与匹配的索引按相同跨度分组，循环层按交错分组估算。"+draftNote+ref);
+    }
+  }catch(e){clearPool(e.message, settings);err.hidden=false;err.textContent=e.message;}
+}
+for(const family of ["Qwen","GLM","DeepSeek","Kimi","MiniMax"]){
+  const node=document.createElement("optgroup");node.label=family;
+  for(const p of catalog.filter(p=>p.family===family))node.append(new Option(p.name,p.name));
+  fields.model.appendChild(node);
+}
+fields.model.value="Qwen3-32B";configureModel(profiles.get(fields.model.value));render();
+form.addEventListener("change", event => {
+  const name = event.target.name, p = profiles.get(fields.model.value);
+  if (name === "model") configureModel(p);
+  else if (event.target.matches("select") || name === "speculative") optionsFor(p,{},name);
+  render();
+});
+form.addEventListener("input", event => {
+  if (event.target.matches('input:not([type="checkbox"])')) render();
+});
+form.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.isComposing || !event.target.matches("input[data-quantity]")) return;
+  event.preventDefault();
+  normalizeQuantity(event.target);
+  render();
+});
+form.addEventListener("focusout", event => {
+  if (event.target.matches("input[data-quantity]")) normalizeQuantity(event.target);
+});
+form.addEventListener("submit",event=>event.preventDefault());
+part("key-sample-group").addEventListener("change",showKeySample);
+function revealSection(hash) {
+  const target = document.getElementById(hash.slice(1));
+  if (!target || target.closest("[hidden]")) return;
+  for (let node = target; node && node !== root; node = node.parentElement) {
+    if (node.tagName === "DETAILS") node.open = true;
+  }
+  return target;
+}
+root.addEventListener("click", event => {
+  const link = event.target.closest("a[href^='#mc-']");
+  if (link && !event.ctrlKey && !event.metaKey) revealSection(link.hash);
+});
+function openLinkedSection() {
+  if (location.hash.startsWith("#mc-")) revealSection(location.hash)?.scrollIntoView();
+}
+window.addEventListener("hashchange", openLinkedSection);
+openLinkedSection();
+
+})();

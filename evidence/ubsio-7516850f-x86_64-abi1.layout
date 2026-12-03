@@ -1,0 +1,15 @@
+abi 1
+pointer 8
+platform x86_64 glibc 2.43
+FileRecord 40 8
+FileEvictionNode 24 8
+IndexedFile 72 8
+FileIndexNode 120 8
+keyNode 56 8
+sliceRef 104 8
+slice 88 8
+queueNode 24 8
+flowAddr 16 8
+compactRecord 256 1
+memoryRecord 512 8
+indexTable 114688 8
