@@ -5,6 +5,7 @@ import {memcacheProfile, ubsioProfile, createBudgetAbi, compileOwnership, distri
 import {metaServiceLayout} from "../src/metadata/memcache/meta-service.mjs";
 import {localServiceLayout} from "../src/metadata/memcache/local-service.mjs";
 import {createMemcacheBudget} from "../src/metadata/memcache/budget.mjs";
+import {createDramPoolBudget} from "../src/metadata/memcache/pool.mjs";
 import {localFsLayout, createLocalFsBudget} from "../src/metadata/ubsio/localfs.mjs";
 import {wcacheLayout, createWCacheBudget} from "../src/metadata/ubsio/wcache.mjs";
 import {formatCost, structureEquation} from "../src/ui/metadata-basis.mjs";
@@ -149,6 +150,72 @@ test("WCache 增删每 PT 的独立对象，按实际 PT 数传播", () => {
   layout.allocations.pop();delete layout.types.newIndex;
   assert.equal(writeCache(layout).estimate(files,GiB,true,100).metadata,base);
 });
+
+for (const [label, capacity] of [["100T", 100n * 2n ** 40n], ["100P", 100n * 2n ** 50n], ["1000P", 1000n * 2n ** 50n]]) {
+  test(label + " 的 DRAM 分配、WCache 分段与 LocalFS 配额按整字节计算", () => {
+    const {budget} = memory();
+    const {scalePool} = createDramPoolBudget(budget);
+    const group = {alloc: 4096, count: 17, variants: [budget.perKey(156)]};
+    const dram = scalePool([group], capacity - 1n);
+    assert.equal(dram.keys, Number(capacity / 4096n) - 1);
+    assert.equal(BigInt(dram.used), capacity - 4096n);
+    assert.equal(BigInt(dram.meta), BigInt(dram.keys) * 956n + BigInt(budget.fixedMeta));
+
+    const fs = fileSystem();
+    const shapes = [
+      {...fs.file(4097, 156), sequenceKeys: 531441},
+      {...fs.file(8191, 160), sequenceKeys: 262144}
+    ];
+    const weight = shapes[0].sequenceKeys + shapes[1].sequenceKeys;
+    const count = Number(capacity / 4096n);
+    const first = Number((2n * BigInt(count) * BigInt(shapes[0].sequenceKeys) + BigInt(weight)) / (2n * BigInt(weight)));
+    assert.deepEqual(distributeStorageKeys(shapes, weight, count), [first, count - first]);
+
+    const {quota, high} = fs.limits(capacity);
+    assert.equal(BigInt(quota), capacity * 90n / 100n);
+    assert.equal(BigInt(high), BigInt(quota) * 90n / 100n);
+    for (const limit of [high, quota]) {
+      const disk = fs.capacity(shapes, limit, capacity);
+      assert.ok(Number.isSafeInteger(disk.keys) && disk.keys > 0);
+      assert.ok(disk.logical <= limit && BigInt(disk.blocks) + BigInt(disk.directory) <= capacity);
+      const bytesFor = field => shapes.reduce((sum, f, i) => sum + BigInt(disk.counts[i]) * BigInt(f[field]), 0n);
+      assert.equal(BigInt(disk.logical), bytesFor("logical"));
+      assert.equal(BigInt(disk.index), bytesFor("index"));
+      const next = fs.totals(shapes, distributeStorageKeys(shapes, weight, disk.keys + 1));
+      assert.ok(next.logical > limit || BigInt(next.blocks) + BigInt(next.directory) > capacity);
+      const landed = landing(budget, 0, disk.keys);
+      assert.equal(BigInt(landed.extraMeta), BigInt(disk.keys) * 620n);
+    }
+    const largeFile = {...fs.file(2 ** 20 + 3, 156), sequenceKeys: 1};
+    const logicalBound = fs.capacity([largeFile], high, capacity);
+    const logicalKeys = BigInt(high) / BigInt(largeFile.logical);
+    assert.equal(logicalBound.keys, Number(logicalKeys));
+    assert.equal(BigInt(logicalBound.logical), logicalKeys * BigInt(largeFile.logical));
+
+    const cache = writeCache();
+    const wc = cache.estimate(shapes, capacity, false, 0);
+    const {selected} = wc;
+    assert.equal(BigInt(wc.threshold), capacity * 83n / 100n);
+    assert.ok(Number.isSafeInteger(selected.keys) && selected.keys > 0);
+    assert.equal(BigInt(selected.blob), shapes.reduce((sum, f, i) =>
+      sum + BigInt(selected.counts[i]) * BigInt(f.value), 0n));
+    assert.equal(BigInt(wc.metadataInPool), BigInt(selected.keys) * 512n);
+    assert.ok(selected.segments <= wc.threshold);
+    const {pts, segment} = wcacheLayout.policy;
+    const next = distributeStorageKeys(shapes, weight, selected.keys + 1);
+    const roundToSegment = bytes => (bytes + BigInt(segment) - 1n) / BigInt(segment) * BigInt(segment);
+    let segments = 0n;
+    for (let pt = 0; pt < pts; pt++) {
+      const counts = next.map((n, i) => BigInt(Math.floor(n / pts) + Number((pt - i + pts) % pts < n % pts)));
+      const data = shapes.reduce((sum, f, i) => sum + counts[i] * BigInt(f.value), 0n);
+      segments += roundToSegment(data) + roundToSegment((counts[0] + counts[1]) * 512n);
+    }
+    assert.ok(segments > wc.threshold);
+    const partialCapacity = capacity - BigInt(GiB);
+    assert.equal(BigInt(cache.estimate(shapes, partialCapacity, false, 0).threshold), partialCapacity * 83n / 100n);
+    assert.equal(cache.estimate(shapes, capacity, true, count).selected.keys, 0);
+  });
+}
 
 test("删除被引用类型或内嵌循环会直接报告模型错误", () => {
   const local=structuredClone(localServiceLayout);

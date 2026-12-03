@@ -6,7 +6,8 @@ const root = document.getElementById("mc-app");
 const part = id => document.getElementById("mc-" + id);
 const form = part("form");
 const fields = Object.fromEntries(Array.from(form.elements).filter(el => el.name).map(el => [el.name, el]));
-const MiB = 2 ** 20, GiB = 2 ** 30;
+const MiB = 2 ** 20, GiB = 2 ** 30, TiB = 2 ** 40, PiB = 2 ** 50;
+const maxCapacityGiB = 1000 * PiB / GiB;
 const number = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:3});
 const money = new Intl.NumberFormat("zh-CN", {minimumFractionDigits:2, maximumFractionDigits:2});
 const memAbi = createBudgetAbi(memcacheProfile), ubsAbi = createBudgetAbi(ubsioProfile);
@@ -97,20 +98,59 @@ function values(select,options,current,display=String) {
   select.disabled=options.length<=1;
 }
 const quantityScales = {
-  capacity: {"": 1, g: 1, gib: 1, t: 1024, tib: 1024},
+  capacity: {
+    "": 1, g: 1, gb: 1, gib: 1,
+    t: TiB / GiB, tb: TiB / GiB, tib: TiB / GiB,
+    p: PiB / GiB, pb: PiB / GiB, pib: PiB / GiB
+  },
   sequence: {"": 1, token: 1, tokens: 1, k: 1024}
 };
-function quantityValue(input) {
+function parseQuantity(input) {
   const match = /^\s*(\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i.exec(input.value);
-  if (!match) return NaN;
+  if (!match) return null;
   const scale = quantityScales[input.dataset.quantity][match[2].toLowerCase()];
   const value = Number(match[1]) * scale;
-  return Number.isFinite(value) ? value : NaN;
+  return Number.isFinite(value) ? {literal: match[1], scale, value} : null;
+}
+function quantityValue(input) {
+  return parseQuantity(input)?.value ?? NaN;
+}
+function capacityGiB(input) {
+  const quantity = parseQuantity(input);
+  if (!quantity) return null;
+  if (quantity.value === 0) return "0";
+
+  const [mantissa, exponent = "0"] = quantity.literal.toLowerCase().split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  const places = fraction.length - Number(exponent);
+  const digits = (BigInt(whole + fraction) * BigInt(quantity.scale)).toString();
+  if (places <= 0) return digits + "0".repeat(-places);
+  const padded = digits.padStart(places + 1, "0");
+  const split = padded.length - places;
+  const decimals = padded.slice(split).replace(/0+$/, "");
+  return padded.slice(0, split) + (decimals ? "." + decimals : "");
 }
 function normalizeQuantity(input) {
+  if (input.dataset.quantity === "capacity") {
+    const capacity = capacityGiB(input);
+    if (capacity !== null) input.value = capacity;
+    return;
+  }
   const value = quantityValue(input);
   if (Number.isFinite(value)) input.value = String(value);
 }
+function readCapacity(input, {allowZero = true, integer = false} = {}) {
+  const gib = capacityGiB(input);
+  if (gib === null || (!allowZero && gib === "0")) return null;
+  const [whole, fraction = ""] = gib.split(".");
+  const units = Number(whole);
+  if (units > maxCapacityGiB || (fraction && (units === maxCapacityGiB || integer))) return null;
+  const unitBytes = BigInt(GiB);
+  const fractionalBytes = fraction ? BigInt(fraction) * unitBytes / 10n ** BigInt(fraction.length) : 0n;
+  return {gib, bytes: BigInt(units) * unitBytes + fractionalBytes};
+}
+const percentOf = (bytes, percent) => bytes * BigInt(percent) / 100n;
+
 function topo() {
   const p = profiles.get(fields.model.value);
   const tp = +fields.tp.value, pcp = +fields.pcp.value, pp = +fields.pp.value;
@@ -143,7 +183,20 @@ function optionsFor(p,prefer={},changed="") {
 }
 let activeGroups=[];
 const fmt=n=>number.format(n);
-const mem=n=>n==null?"—":n<1024?fmt(n)+" B":n<MiB?fmt(n/1024)+" KiB":n<GiB?fmt(n/MiB)+" MiB":fmt(n/GiB)+" GiB";
+function mem(bytes) {
+  if (bytes == null) return "—";
+  if (bytes < 1024) return fmt(bytes) + " B";
+  const n = Number(bytes);
+  if (n < MiB) return fmt(n / 1024) + " KiB";
+  if (n < GiB) return fmt(n / MiB) + " MiB";
+  if (n < TiB) return fmt(n / GiB) + " GiB";
+  if (n < PiB) return fmt(n / TiB) + " TiB";
+  return fmt(n / PiB) + " PiB";
+}
+function scenarioMem(bytes, unit = MiB) {
+  if (bytes >= TiB) return mem(bytes);
+  return money.format(Number(bytes) / unit) + (unit === MiB ? " MiB" : " GiB");
+}
 const rangeLabel=(items,format)=>{if(!items.length)return "—";let min=Infinity,max=-Infinity;for(const v of items){min=Math.min(v,min);max=Math.max(v,max);}return format(min)+(min!==max?" – "+format(max):"");};
 function keySizeLabel(sizes) {
   const label = rangeLabel(sizes, mem);
@@ -236,43 +289,43 @@ function renderBudget(dram, files, disk, wc, settings, message = "") {
   const storageReady = (!hasFs || disk) && (!hasWc || wc);
   const ready = Boolean(dram && storageReady && !message);
   const landed = Boolean(dram && disk);
-  let lower = null, uniqueKeys = 0, uniqueBytes = 0;
+  let lower = null, uniqueKeys = 0, uniqueBytes = 0n;
   if (ready) {
     const counts = files.map((file, i) => {
       const back = (disk?.counts[i] ?? 0) + (wc?.selected.counts[i] ?? 0);
       const distinct = Math.max(file.dramKeys[1], back);
-      uniqueBytes += distinct * file.value; uniqueKeys += distinct;
+      uniqueBytes += BigInt(distinct) * BigInt(file.value);
+      uniqueKeys += distinct;
       return back;
     });
     lower = memCache.landing(files, counts);
   }
-  const meta = ready ? dram.meta + lower.extraMeta : null;
-  const local = ready ? dram.local + lower.extraLocal : null;
-  const fsIndex = disk?.index ?? 0;
-  const ubsio = hasWc && storageReady ? fsIndex + wc.metadata : null;
-  const total = ready ? meta + local + (ubsio ?? 0) : null;
+  const meta = ready ? BigInt(dram.meta) + BigInt(lower.extraMeta) : null;
+  const local = ready ? BigInt(dram.local) + BigInt(lower.extraLocal) : null;
+  const fsIndex = BigInt(disk?.index ?? 0);
+  const ubsio = hasWc && storageReady ? fsIndex + BigInt(wc.metadata) : null;
+  const total = ready ? meta + local + (ubsio ?? 0n) : null;
   budgetBytes("budget-total",total);
   budgetBytes("total-meta",meta);budgetBytes("total-local",local);
   budgetBytes("total-ubsio", ubsio);
-  budgetBytes("dram-subtotal",dram ? dram.meta+dram.local : null);
+  budgetBytes("dram-subtotal",dram ? BigInt(dram.meta) + BigInt(dram.local) : null);
   budgetBytes("disk-meta",landed ? disk.extraMeta : null);
   budgetBytes("disk-local",landed ? disk.extraLocal : null);
-  budgetBytes("disk-subtotal",landed ? disk.extraMeta + disk.extraLocal + fsIndex : null);
+  budgetBytes("disk-subtotal",landed ? BigInt(disk.extraMeta) + BigInt(disk.extraLocal) + fsIndex : null);
   output("budget-common",lower ? fmt(lower.common) : "—");
   for(const [id,bytes] of [["share-meta",meta],["share-local",local],["share-ubsio",ubsio]]){
-    part(id).style.width = total>0 ? (bytes??0)/total*100+"%" : "0%";
+    part(id).style.width = total>0n ? Number(bytes)/Number(total)*100+"%" : "0%";
   }
-  const dramGiB=quantityValue(fields.dram);
-  const ram=Number.isFinite(dramGiB)&&dramGiB>0&&dramGiB<=65536 ? Math.floor(dramGiB*GiB) : null;
-  const fsBytes=settings.fs.capacity == null ? null : Math.floor(settings.fs.capacity*GiB);
-  const wcBytes=settings.wc.capacity == null ? null : settings.wc.capacity*GiB;
+  const ram=settings.dram?.bytes ?? null;
+  const fsBytes=settings.fs.bytes;
+  const wcBytes=settings.wc.bytes;
   const pools=ram!==null && wcBytes!==null ? ram+wcBytes : null;
   budgetBytes("unique-bytes",ready ? uniqueBytes : null);output("unique-keys",ready ? fmt(uniqueKeys) : "—");
-  budgetBytes("configured-ram",pools);budgetBytes("host-ram",ready ? pools + total - (wc?.metadataInPool ?? 0) : null);
-  const dBlob=dram ? files.reduce((n,f)=>n+f.dramKeys[1]*f.value,0) : null;
-  const fBlob=disk ? files.reduce((n,f,i)=>n+disk.counts[i]*f.value,0) : null;
+  budgetBytes("configured-ram",pools);budgetBytes("host-ram",ready ? pools + total - BigInt(wc?.metadataInPool ?? 0) : null);
+  const dBlob=dram ? files.reduce((n,f)=>n+BigInt(f.dramKeys[1])*BigInt(f.value),0n) : null;
+  const fBlob=disk ? files.reduce((n,f,i)=>n+BigInt(disk.counts[i])*BigInt(f.value),0n) : null;
   const table=[
-    ["dram",ram,dram ? Math.floor(ram*fields.high.valueAsNumber/100) : null,dram?.keys,dBlob],
+    ["dram",ram,dram ? percentOf(ram, fields.high.valueAsNumber) : null,dram?.keys,dBlob],
     ["wc",wcBytes,wc?.threshold,wc?.selected.keys,wc?.selected.blob],
     ["fs",fsBytes,fsBytes===null ? null : localFs.limits(fsBytes).high,disk?.keys,fBlob]
   ];
@@ -295,26 +348,22 @@ function clearLocalFs(reason) {
 }
 
 function readStorageSettings() {
-  function readCapacity(input, max, integer) {
-    const n = quantityValue(input);
-    const valid = Number.isFinite(n) && n >= 0 && n <= max && (!integer || Number.isInteger(n));
-    input.setAttribute("aria-invalid", String(!valid));
-    return valid ? n : null;
-  }
-  const wcCapacity = readCapacity(fields.wcCapacity, 3072, true);
-  const wc = {enabled: wcCapacity > 0, capacity: wcCapacity};
+  const wcBytes = readCapacity(fields.wcCapacity, {integer: true})?.bytes ?? null;
+  const wc = {enabled: wcBytes > 0n, bytes: wcBytes};
+  fields.wcCapacity.setAttribute("aria-invalid", String(wc.bytes === null));
   const fsInput = fields.fsCapacity;
   fsInput.disabled = !wc.enabled;
-  let fsCapacity = 0;
+  let fs = {enabled: false, bytes: 0n};
   if (wc.enabled) {
-    fsCapacity = readCapacity(fsInput, 65536, false);
+    const capacity = readCapacity(fsInput);
+    fs = {enabled: capacity?.gib !== "0", bytes: capacity?.bytes ?? null};
+    fsInput.setAttribute("aria-invalid", String(fs.bytes === null));
   } else {
-    if (wcCapacity === 0) fsInput.value = "0";
+    if (wcBytes === 0n) fsInput.value = "0";
     fsInput.removeAttribute("aria-invalid");
   }
-  const fs = {enabled: fsCapacity !== 0, capacity: fsCapacity};
-  const message = wcCapacity === null ? "WCache 池容量须为 0～3,072 个整 GiB，可输入 1.5T。"
-    : fsCapacity === null ? "LocalFS 总容量请输入 0～65,536 GiB，可输入 1.5T。" : "";
+  const message = wc.bytes === null ? "WCache 池容量范围为 0～1,000 PiB（1,048,576,000 GiB），以整 GiB 计，可输入 100T 或 100P。"
+    : fs.bytes === null ? "LocalFS 总容量范围为 0～1,000 PiB（1,048,576,000 GiB），可输入 100T 或 100P。" : "";
   output("storage-error", message);
   part("storage-error").hidden = !message;
   if (part("localfs").hidden === fs.enabled) {
@@ -327,7 +376,7 @@ function readStorageSettings() {
   return {fs,wc,message};
 }
 
-function renderLocalFs(files, dramScenarios, capacity) {
+function renderLocalFs(files, dramScenarios, diskBytes) {
   const err = part("fs-error");
   err.hidden = true;
   try {
@@ -344,8 +393,7 @@ function renderLocalFs(files, dramScenarios, capacity) {
     output("fs-file-note", files.length
       ? "每文件追加 " + rangeLabel(files.map(f => f.footer), fmt) + " B 文件尾。文件逻辑大小按 UBSIO 容量指标计，数据块按每个文件分别对齐。"
       : "当前序列尚无可落盘的完整物理 Key。");
-    if (capacity !== null) {
-      const diskBytes = Math.floor(capacity * GiB);
+    if (diskBytes !== null) {
       const {quota, high} = localFs.limits(diskBytes);
       results.high = localFs.capacity(files, high, diskBytes);
       results.quota = localFs.capacity(files, quota, diskBytes);
@@ -376,10 +424,10 @@ function renderStorage(groups, scenarios, settings, dramIssue) {
   let wc = null, disk = null;
   if (settings.fs.enabled) {
     if (backendIssue) clearLocalFs(backendIssue);
-    else disk = renderLocalFs(files, scenarios, settings.fs.capacity);
+    else disk = renderLocalFs(files, scenarios, settings.fs.bytes);
   }
   if (settings.wc.enabled && !backendIssue && files.length) {
-    wc = wcache.estimate(files, settings.wc.capacity * GiB, settings.fs.enabled, disk?.keys ?? 0);
+    wc = wcache.estimate(files, settings.wc.bytes, settings.fs.enabled, disk?.keys ?? 0);
   }
   const fsIssue = settings.fs.enabled && !part("fs-error").hidden ? part("fs-error").textContent : "";
   const issue = backendIssue || fsIssue;
@@ -401,7 +449,8 @@ function clearPool(reason, settings){
   output("announce",reason);
 }
 function render(){
-  const settings = readStorageSettings();
+  const dram = readCapacity(fields.dram, {allowZero: false});
+  const settings = {dram, ...readStorageSettings()};
   const p=profiles.get(fields.model.value),t=topo();
   const groupContext=p.name+" · TP "+t.tp+" · PP "+t.pp;
   output("group-context",groupContext);
@@ -418,9 +467,8 @@ function render(){
   const estimates=t.draft?.type==="external"||["msa","qsa","gdn","kimi","kimiSfa"].includes(p.kind)||isV4(p)&&t.pp>1;
   output("estimated-description",kinds[p.kind]+"。目标模型的权重配置提供形状。物理对象按当前分组、精度、分片和保留策略估算。"+ref);
   [ "low","high" ].forEach(k=>{const x=fields[k].valueAsNumber,v=Number.isFinite(x)?Math.max(0,Math.min(100,x)):0;part(k+"-fill").style.width=v+"%";part(k+"-tick").style.left=v+"%";output(k+"-label",(k==="low"?"低水位 ":"高水位 ")+v+"%");});
-  const dramGiB = quantityValue(fields.dram);
-  fields.dram.setAttribute("aria-invalid", String(!(dramGiB > 0 && dramGiB <= 65536)));
-  output("pool-label",Number.isFinite(dramGiB) ? fmt(dramGiB)+" GiB" : "—");
+  fields.dram.setAttribute("aria-invalid", String(dram === null));
+  output("pool-label", dram ? (dram.bytes >= TiB ? mem(dram.bytes) : fmt(Number(dram.gib)) + " GiB") : "—");
   const validLength = Number.isSafeInteger(t.T) && t.T > 0 && t.T <= 16777216;
   fields.sequence.setAttribute("aria-invalid", String(!validLength));
   const err=part("errors");err.hidden=true;
@@ -431,12 +479,12 @@ function render(){
     if(blockError) throw Error(blockError);
     output("group-context",groupContext+" · "+fmt(t.block)+" token/块");
     if(!validLength)throw Error("序列长度须为 1～16,777,216 个整 token，可输入 32K。");
-    const C=dramGiB,low=fields.low.valueAsNumber,high=fields.high.valueAsNumber;
-    const dramValid = C > 0 && C <= 65536 && Number.isInteger(low) && Number.isInteger(high) &&
+    const low=fields.low.valueAsNumber,high=fields.high.valueAsNumber;
+    const dramValid = dram && Number.isInteger(low) && Number.isInteger(high) &&
       low >= 0 && low < high && high <= 100;
     if (!dramValid) {
       err.hidden = false;
-      err.textContent = "DRAM 池容量范围为 (0, 65,536] GiB，水位应满足 0 ≤ 低水位 < 高水位 ≤ 100。";
+      err.textContent = "DRAM 池容量须大于 0，最大为 1,000 PiB（1,048,576,000 GiB），可输入 100T 或 100P。水位应满足 0 ≤ 低水位 < 高水位 ≤ 100。";
     }
     if(featureCaps[t.lw?"lw":"pool"]==="no"){clearPool("模型支持矩阵将这条 MemCache 路径标为不支持。", settings);return;}
     if(t.kvpp && stateful(p))throw Error("KVPP 需要单个完整 MLA/SFA 组。");
@@ -463,15 +511,15 @@ function render(){
     output("sequence-allocation-keys",keysPerSequence);
     budgetBytes("sequence-value",groups.reduce((s,g)=>s+g.count*g.net,0));
     budgetBytes("sequence-allocation",groups.reduce((s,g)=>s+g.count*g.alloc,0));
-    const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,Math.floor(C*GiB*w/100))) : [null,null,null];
+    const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,percentOf(dram.bytes,w))) : [null,null,null];
     const storageIssue = renderStorage(groups, scenarios, settings, dramValid ? "" : err.textContent);
     ["low","high","full"].forEach((name,i)=>{
-      const v=scenarios[i];const data=v?[fmt(v.keys),money.format(v.used/GiB)+" GiB",money.format(v.meta/MiB)+" MiB",money.format(v.local/MiB)+" MiB"]:["—","—","—","—"];
+      const v=scenarios[i];const data=v?[fmt(v.keys),scenarioMem(v.used,GiB),scenarioMem(v.meta),scenarioMem(v.local)]:["—","—","—","—"];
       root.querySelectorAll('[data-scenario="'+name+'"] td:not([data-fs-projected])').forEach((c,j)=>c.textContent=data[j]);
     });
     const v=scenarios[1];
     budgetBytes("console-usage", v?.used ?? null);
-    output("top-keys",v?fmt(v.keys):"—");output("top-meta",v?money.format(v.meta/MiB)+" MiB":"—");output("top-local",v?money.format(v.local/MiB)+" MiB":"—");
+    output("top-keys",v?fmt(v.keys):"—");output("top-meta",v?scenarioMem(v.meta):"—");output("top-local",v?scenarioMem(v.local):"—");
     const noBlocks = dramValid && !v ? "参考序列还没有可写入的完整块。" : "";
     const notice = storageIssue || noBlocks;
     part("summary-notice").hidden = !notice;

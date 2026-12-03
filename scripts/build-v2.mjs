@@ -31,7 +31,9 @@ export async function assembleV2(root = project, {localFsReportHref = ""} = {}) 
   ]);
   JSON.parse(catalog);
   const observations = JSON.stringify(JSON.parse(evidence)).replaceAll("<", "\\u003c");
-  const script = sources.map((source, i) => "// " + modules[i] + "\n" + source.trimEnd());
+  // The bundled modules share a scope, including the ABI helpers.
+  const script = sources.map((source, i) => "// " + modules[i] + "\n" +
+    source.replace(/^import \{byteCount\} from "\.\.\/abi\.mjs";\r?\n\r?\n/m, "").trimEnd());
   script.unshift("/* License for included MemCache C++ declarations.\n" + license.trimEnd().replaceAll("*/", "* /") + "\n*/");
   script.push("const metadataObservations = " + observations + ";", entry.trimEnd());
   const sections = [

@@ -1,3 +1,5 @@
+import {byteCount} from "../abi.mjs";
+
 const fileIndexHeader = "ubsio-boostio/src/underfs/file_eviction_policy.h";
 
 export const localFsLayout = {
@@ -35,7 +37,8 @@ export const localFsLayout = {
 export function createLocalFsBudget(model, distribute) {
   const {disk} = model.layout;
   const index = model.scenario("file");
-  const fixedIndex = model.bytes(model.scenario("process"));
+  const fixedIndex = BigInt(model.bytes(model.scenario("process")));
+  const diskBlock = BigInt(disk.block);
   function file(value, length) {
     const footer = length + disk.footerFixed;
     const logical = value + footer;
@@ -43,33 +46,37 @@ export function createLocalFsBudget(model, distribute) {
       index: model.bytes(index, length)};
   }
   function limits(diskBytes) {
-    const quota = Math.floor(diskBytes * disk.quotaPercent / 100);
-    return {quota, high: Math.floor(quota * disk.highPercent / 100)};
+    const quota = BigInt(diskBytes) * BigInt(disk.quotaPercent) / 100n;
+    const high = quota * BigInt(disk.highPercent) / 100n;
+    return {quota: byteCount(quota), high: byteCount(high)};
   }
   function indexBytes(files, counts) {
-    return files.reduce((sum, f, i) => sum + counts[i] * f.index, fixedIndex);
+    return byteCount(files.reduce((sum, f, i) => sum + BigInt(counts[i]) * BigInt(f.index), fixedIndex));
   }
   function totals(files, counts) {
-    const out = {keys: 0, logical: 0, blocks: 0, directory: 0, index: indexBytes(files, counts), counts};
+    let keys = 0, logical = 0n, blocks = 0n;
     files.forEach((f, i) => {
-      out.keys += counts[i];
-      out.logical += counts[i] * f.logical;
-      out.blocks += counts[i] * f.blocks;
+      const count = BigInt(counts[i]);
+      keys += counts[i];
+      logical += count * BigInt(f.logical);
+      blocks += count * BigInt(f.blocks);
     });
-    const occupied = slots => Math.round(-slots * Math.expm1(out.keys * Math.log1p(-1 / slots)));
-    out.directory = disk.block * (occupied(disk.firstDirectories) + occupied(disk.leafDirectories));
-    return out;
+    const occupied = slots => Math.round(-slots * Math.expm1(keys * Math.log1p(-1 / slots)));
+    const directory = disk.block * (occupied(disk.firstDirectories) + occupied(disk.leafDirectories));
+    return {keys, logical: byteCount(logical), blocks: byteCount(blocks), directory, index: indexBytes(files, counts), counts};
   }
   function capacity(files, logicalLimit, diskBytes) {
     const weight = files.reduce((sum, f) => sum + f.sequenceKeys, 0);
     if (!weight) return null;
     const usage = keys => totals(files, distribute(files, weight, keys));
     const smallest = files.reduce((min, f) => Math.min(min, f.logical), Infinity);
-    let low = 0, high = Math.min(Math.floor(logicalLimit / smallest), Math.floor(diskBytes / disk.block));
+    const limit = BigInt(logicalLimit), available = BigInt(diskBytes);
+    // At 1000 PiB the block count is below 2^48, so the search uses exact Number key counts.
+    let low = 0, high = Math.min(Number(limit / BigInt(smallest)), Number(available / diskBlock));
     while (low < high) {
       const middle = low + Math.ceil((high - low) / 2);
       const trial = usage(middle);
-      if (trial.logical <= logicalLimit && trial.blocks + trial.directory <= diskBytes) low = middle;
+      if (trial.logical <= limit && BigInt(trial.blocks) + BigInt(trial.directory) <= available) low = middle;
       else high = middle - 1;
     }
     return usage(low);

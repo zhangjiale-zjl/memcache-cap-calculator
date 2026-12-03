@@ -20,6 +20,11 @@ export function alignBytes(bytes, alignment) {
   return Math.ceil(bytes / alignment) * alignment;
 }
 
+export function byteCount(bytes) {
+  return bytes >= BigInt(Number.MIN_SAFE_INTEGER) && bytes <= BigInt(Number.MAX_SAFE_INTEGER)
+    ? Number(bytes) : bytes;
+}
+
 export function createBudgetAbi(profile) {
   const chunk = bytes => bytes === 0 ? 0 :
     Math.max(profile.minChunk, alignBytes(bytes + profile.mallocHeader, profile.alignment));
@@ -120,7 +125,7 @@ export function compileOwnership(layout, abi) {
   return {layout, abi, sizeOf, scenario, bytes, delta};
 }
 
-// Integer distribution by reference-sequence weights, shared by both backends.
+// Key counts and weights are safe integers. Multiply them as BigInt to preserve rounding.
 export function distributeStorageKeys(files, weight, keys) {
   let left = keys, remaining = weight;
   return files.map((file, i) => {

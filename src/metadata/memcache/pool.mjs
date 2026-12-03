@@ -1,3 +1,5 @@
+import {byteCount} from "../abi.mjs";
+
 // Price physical PoolKeys and distribute DRAM capacity in whole allocations.
 export function createDramPoolBudget(memCache, align) {
   const enc = new TextEncoder();
@@ -26,12 +28,25 @@ export function createDramPoolBudget(memCache, align) {
     if(!Number.isSafeInteger(base))throw Error("组表总字节数超出安全整数范围，请缩小参考负载。");
     const big=BigInt(budget),ref=BigInt(base);
     const nums=gs.map(g=>Number(big*BigInt(g.count)/ref));
-    let used=gs.reduce((s,g,i)=>s+nums[i]*g.alloc,0);
+    const allocations=gs.map(g=>BigInt(g.alloc));
+    let used=allocations.reduce((s,alloc,i)=>s+BigInt(nums[i])*alloc,0n);
     const residual=gs.map((g,i)=>({i,rem:big*BigInt(g.count)%ref})).filter(x=>x.rem>0n).sort((a,b)=>a.rem===b.rem?a.i-b.i:a.rem>b.rem?-1:1);
-    for(const {i} of residual){if(used+gs[i].alloc<=budget){used+=gs[i].alloc;nums[i]++;}}
-    let meta=memCache.fixedMeta,local=memCache.fixedLocal;
-    gs.forEach((g,i)=>{const n=g.variants.length;g.variants.forEach((v,j)=>{const copies=Math.floor(nums[i]/n)+Number(j<nums[i]%n);meta+=copies*v.meta;local+=copies*v.local;});});
-    return {nums,used,meta,local,keys:nums.reduce((a,b)=>a+b,0)};
+    for (const {i} of residual) {
+      if (used + allocations[i] <= big) {
+        used += allocations[i];
+        nums[i]++;
+      }
+    }
+    let meta=BigInt(memCache.fixedMeta),local=BigInt(memCache.fixedLocal);
+    gs.forEach((g,i) => {
+      const n=g.variants.length;
+      g.variants.forEach((v,j) => {
+        const copies=BigInt(Math.floor(nums[i]/n)+Number(j<nums[i]%n));
+        meta+=copies*BigInt(v.meta);
+        local+=copies*BigInt(v.local);
+      });
+    });
+    return {nums,used:byteCount(used),meta:byteCount(meta),local:byteCount(local),keys:nums.reduce((a,b)=>a+b,0)};
   }
 
   return {priceGroups, scalePool};

@@ -12,7 +12,7 @@ await mkdir(scratch, {recursive:true});
 const work = await mkdtemp(join(resolve(scratch), "offline-"));
 
 // This module runs after the real calculator boot in a file:// document.
-function exercisePage() {
+function exercisePage(testLargeCapacities) {
   const q = id => document.getElementById("mc-" + id), fields = q("form").elements;
   const bytes = id => Number(q(id).title.replace(/[^\d]/g, ""));
   const count = id => {
@@ -59,6 +59,63 @@ function exercisePage() {
   result.memoryOnly = budgets();
   setCapacity("fsCapacity", "0.125T", true);
   result.reenabled = {state:storageState(), budget:budgets()};
+  if (testLargeCapacities) {
+    const pools = [["dram", "dram"], ["wcCapacity", "wc"], ["fsCapacity", "fs"]];
+    const report = id => ({label:q(id).textContent, bytes:q(id).title.replace(/[^\d]/g, "")});
+    const fieldsState = () => pools.map(([name]) => fields[name].value);
+    const capacityState = () => ({
+      summaries:pools.map(([, id]) => ({
+        configured:report("cap-" + id + "-configured"),
+        water:report("cap-" + id + "-water"),
+        keys:count("cap-" + id + "-keys"),
+        blob:report("cap-" + id + "-blob")
+      })),
+      ram:report("configured-ram"), host:report("host-ram"),
+      metadata:report("budget-total"), unique:report("unique-bytes"),
+      invalid:pools.map(([name]) => fields[name].getAttribute("aria-invalid")),
+      errors:["errors", "storage-error", "fs-error"].filter(id => !q(id).hidden).map(id => q(id).textContent)
+    });
+    const commit = (name, method) => {
+      const event = method === "enter" ? new KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true})
+        : new FocusEvent("focusout", {bubbles:true});
+      fields[name].dispatchEvent(event);
+    };
+    result.hint = q("capacity-hint").textContent;
+    result.large = ["100T", "100P", "1000P"].map(value => {
+      setCapacity("fsCapacity", "0");
+      setCapacity("dram", value);
+      setCapacity("wcCapacity", value);
+      const memoryOnly = capacityState();
+      setCapacity("fsCapacity", value);
+      const input = {values:fieldsState(), capacity:capacityState()};
+      for (const [name] of pools) commit(name, "enter");
+      const enter = {values:fieldsState(), capacity:capacityState()};
+      for (const [name] of pools) setCapacity(name, value);
+      for (const [name] of pools) commit(name, "focusout");
+      const focusout = {values:fieldsState(), capacity:capacityState()};
+      return {memoryOnly, input, enter, focusout};
+    });
+    result.invalidCapacities = pools.map(([name], index) => ["1001P", "1000.000000000000000001P"].map(value => {
+      setCapacity(name, value, true);
+      const invalid = capacityState();
+      setCapacity(name, "1000P");
+      return {invalid:invalid.invalid[index], configured:invalid.summaries[index].configured, errors:invalid.errors};
+    }));
+    const fractional = "999.999999999999999P";
+    result.fractional = pools.map(([name], index) => {
+      setCapacity(name, fractional, true);
+      const state = capacityState();
+      const {configured, water} = state.summaries[index];
+      const observed = {value:fields[name].value, invalid:state.invalid[index], cap:configured, water};
+      setCapacity(name, "1000P");
+      return observed;
+    });
+    const aliases = ["2g", "2Gb", "2GiB", "2t", "2Tb", "2TiB", "2p", "2Pb", "2PiB"];
+    result.aliases = pools.map(([name]) => aliases.map(value => {
+      setCapacity(name, value, true);
+      return fields[name].value;
+    }));
+  }
   const record = document.createElement("pre");
   record.id = "v2-budget-test-result";
   record.textContent = JSON.stringify(result);
@@ -72,7 +129,7 @@ async function variant(name, module, edit) {
   await cp(join(project,"licenses"),join(root,"licenses"),{recursive:true});
   if (edit) await appendFile(join(root,"src/metadata",module+".mjs"),"\n"+edit+"\n");
   const html = await assembleV2(root);
-  const run = "<script type=\"module\">(" + exercisePage.toString() + ")();</script>";
+  const run = "<script type=\"module\">(" + exercisePage.toString() + ")(" + (name === "reference") + ");</script>";
   const file = join(root,"calculator.html");
   await writeFile(file,html.replace("</body>",()=>run+"\n</body>"));
   const child = spawnSync(browser, ["--headless", "--disable-gpu", "--disable-background-networking",
@@ -119,6 +176,52 @@ assert.ok(reference.memoryOnly.wcKeys>0);
 assert.equal(reference.reenabled.state.fs,"128");
 assert.equal(reference.reenabled.state.rowSpan,2);
 assert.ok(!reference.reenabled.state.diskHidden && reference.reenabled.budget.fsKeys>0);
+assert.match(reference.hint, /1T = 1024 GiB，1P = 1024T/);
+const GiB = 2n ** 30n;
+for (const [i, [input, gib, label]] of [["100T", 102400n, "100 TiB"], ["100P", 104857600n, "100 PiB"],
+  ["1000P", 1048576000n, "1,000 PiB"]].entries()) {
+  const {memoryOnly, input:typed, enter, focusout} = reference.large[i];
+  const capacity = gib * GiB;
+  assert.deepEqual(typed.values, Array(3).fill(input));
+  assert.deepEqual(enter.values, Array(3).fill(String(gib)));
+  assert.deepEqual(focusout, enter);
+  assert.deepEqual(typed.capacity, enter.capacity);
+  const {summaries, errors, invalid, ram, host, metadata, unique} = typed.capacity;
+  assert.deepEqual(errors, []);
+  assert.deepEqual(invalid, Array(3).fill("false"));
+  assert.equal(ram.bytes, String(capacity * 2n));
+  assert.equal(BigInt(host.bytes), BigInt(ram.bytes) + BigInt(metadata.bytes));
+  assert.ok(BigInt(unique.bytes) > 0n);
+  for (const pool of summaries) assert.deepEqual(pool.configured, {label, bytes:String(capacity)});
+  assert.equal(summaries[0].water.bytes, String(capacity * 90n / 100n));
+  assert.equal(summaries[2].water.bytes, String(capacity * 81n / 100n));
+  for (const pool of [summaries[0], summaries[2], memoryOnly.summaries[1]]) {
+    assert.ok(Number.isSafeInteger(pool.keys) && pool.keys > 0);
+    assert.ok(BigInt(pool.blob.bytes) > 0n && BigInt(pool.blob.bytes) <= BigInt(pool.water.bytes));
+    assert.match(pool.blob.label, / (TiB|PiB)$/);
+  }
+  assert.deepEqual(memoryOnly.errors, []);
+  assert.equal(memoryOnly.summaries[1].water.bytes, String(capacity * 83n / 100n));
+  assert.equal(summaries[1].keys, 0);
+}
+for (const [i, pool] of ["DRAM", "WCache", "LocalFS"].entries()) {
+  for (const entry of reference.invalidCapacities[i]) {
+    assert.equal(entry.invalid, "true");
+    assert.deepEqual(entry.configured, {label:"—", bytes:""});
+    assert.equal(entry.errors.length, 1);
+    assert.ok(entry.errors[0].startsWith(pool));
+    assert.match(entry.errors[0], /1,000 PiB（1,048,576,000 GiB）.*100T.*100P/);
+  }
+  assert.deepEqual(reference.aliases[i], ["2", "2", "2", "2048", "2048", "2048", "2097152", "2097152", "2097152"]);
+  const fractional = reference.fractional[i];
+  const fractionalBytes = 1000n * 2n ** 50n - 2n;
+  const ninetyPercent = bytes => bytes * 90n / 100n;
+  assert.equal(fractional.value, "1048575999.999999998951424");
+  assert.equal(fractional.invalid, i === 1 ? "true" : "false");
+  assert.equal(fractional.cap.bytes, i === 1 ? "" : String(fractionalBytes));
+  assert.equal(fractional.water.bytes, [String(ninetyPercent(fractionalBytes)), "",
+    String(ninetyPercent(ninetyPercent(fractionalBytes)))][i]);
+}
 assert.match(reference.shared,/MmcMemBlob 288 − 144/);
 assert.match(reference.shared,/MmcMemBlobDesc 96 − 48/);
 const grow=await variant("grow-blob","memcache/meta-service",'metaServiceLayout.types["mem-blob"].size += 8;');
@@ -160,4 +263,4 @@ assert.ok(reference.memoryOnly.wcKeys>0);
 assert.equal(pending.memoryOnly.ubsio-reference.memoryOnly.ubsio,16*reference.memoryOnly.wcKeys);
 assert.equal(pending.memoryOnly.host-reference.memoryOnly.host,16*reference.memoryOnly.wcKeys);
 for (const v of [grow,add,remove,embedded,pending]) assert.deepEqual(v.normal.kv,n.kv);
-console.log("Passed file:// baseline, UBSIO capacity controls and five single-component mutations.");
+console.log("Passed file:// baseline, three storage pools through 1000 PiB, and five single-component mutations.");
