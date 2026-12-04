@@ -10,6 +10,8 @@ const MiB = 2 ** 20, GiB = 2 ** 30, TiB = 2 ** 40, PiB = 2 ** 50;
 const maxCapacityGiB = 1000 * PiB / GiB;
 const number = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:3});
 const money = new Intl.NumberFormat("zh-CN", {minimumFractionDigits:2, maximumFractionDigits:2});
+const budgetPercent = new Intl.NumberFormat("zh-CN", {style:"percent", maximumFractionDigits:3});
+const sharePercent = new Intl.NumberFormat("zh-CN", {style:"percent", minimumFractionDigits:1, maximumFractionDigits:1});
 const memAbi = createBudgetAbi(memcacheProfile), ubsAbi = createBudgetAbi(ubsioProfile);
 const metaCosts = compileOwnership(metaServiceLayout, memAbi);
 const localCosts = compileOwnership(localServiceLayout, memAbi);
@@ -186,12 +188,15 @@ const fmt=n=>number.format(n);
 function mem(bytes) {
   if (bytes == null) return "—";
   if (bytes < 1024) return fmt(bytes) + " B";
-  const n = Number(bytes);
-  if (n < MiB) return fmt(n / 1024) + " KiB";
-  if (n < GiB) return fmt(n / MiB) + " MiB";
-  if (n < TiB) return fmt(n / GiB) + " GiB";
-  if (n < PiB) return fmt(n / TiB) + " TiB";
-  return fmt(n / PiB) + " PiB";
+  const [unit, suffix] = bytes < MiB ? [1024, "KiB"] :
+    bytes < GiB ? [MiB, "MiB"] : bytes < TiB ? [GiB, "GiB"] :
+    bytes < PiB ? [TiB, "TiB"] : [PiB, "PiB"];
+  if (typeof bytes !== "bigint") return fmt(bytes / unit) + " " + suffix;
+
+  const divisor = BigInt(unit);
+  const thousandths = (bytes * 1000n + divisor / 2n) / divisor;
+  const decimal = (thousandths / 1000n) + "." + String(thousandths % 1000n).padStart(3, "0");
+  return fmt(decimal) + " " + suffix;
 }
 function scenarioMem(bytes, unit = MiB) {
   if (bytes >= TiB) return mem(bytes);
@@ -249,7 +254,7 @@ function storageShapes(groups, dramHigh, hasLocalFs) {
 const localFsScenarios = [
   ["high", "LocalFS 高水位"],
   ["quota", "LocalFS 配额上限"],
-  ["sequence", "当前单序列全部落盘"]
+  ["sequence", "当前序列全部落盘"]
 ];
 
 function showLocalFsRows(results) {
@@ -324,57 +329,75 @@ function showLocalFsCapacity(total, {files, logicalLimit, diskBytes, notice}) {
   budgetBytes("fs-capacity-disk-limit", diskBytes, "文件系统总容量 ");
 }
 
-function renderBudget(dram, files, disk, wc, settings, message = "") {
+function renderOverviewBudget(host, total, services, ram, wc) {
+  budgetBytes("host-ram", host);
+  budgetBytes("budget-total", total);
+  budgetBytes("donut-total", total);
+  const pools = "DRAM " + mem(ram) + (wc === 0n ? "" : " + WCache " + mem(wc));
+  output("host-pools", pools);
+  const ratio = host > 0n ? budgetPercent.format(Number(total) / Number(host)) : "—";
+  output("metadata-ratio", "占总内存 " + ratio);
+
+  let offset = 0;
+  for (const [service, bytes] of services) {
+    const share = total > 0n && bytes !== null ? Number(bytes) / Number(total) : 0;
+    const length = share * 100;
+    const arc = part("arc-" + service);
+    arc.setAttribute("stroke-dasharray", length + " 100");
+    arc.setAttribute("stroke-dashoffset", -offset);
+    offset += length;
+    budgetBytes("total-" + service, bytes);
+    part("share-" + service).style.width = length + "%";
+    output("percent-" + service, total === null || bytes === null ? "—" : sharePercent.format(share));
+  }
+}
+
+function renderOverviewWatermark(id, used, capacity) {
+  const known = used !== null && capacity > 0n;
+  const percent = known ? Number(used) / Number(capacity) * 100 : 0;
+  output("utilization-" + id, known ? mem(used) + " / " + mem(capacity) + " (" + fmt(Math.round(percent)) + "%)"
+    : "— / " + mem(capacity));
+  part("utilization-" + id + "-fill").style.width = Math.min(100, percent) + "%";
+}
+
+function renderBudget({high:dram, full:dramFull}, files, disk, wc, settings, message = "") {
   const hasFs = settings.fs.enabled, hasWc = settings.wc.enabled;
   const storageReady = (!hasFs || disk) && (!hasWc || wc);
   const ready = Boolean(dram && storageReady && !message);
   const landed = Boolean(dram && disk);
-  let lower = null, uniqueKeys = 0, uniqueBytes = 0n;
+  let lower = null;
   if (ready) {
-    const counts = files.map((file, i) => {
-      const back = (disk?.counts[i] ?? 0) + (wc?.selected.counts[i] ?? 0);
-      const distinct = Math.max(file.dramKeys, back);
-      uniqueBytes += BigInt(distinct) * BigInt(file.value);
-      uniqueKeys += distinct;
-      return back;
-    });
+    const counts = files.map((_, i) => (disk?.counts[i] ?? 0) + (wc?.selected.counts[i] ?? 0));
     lower = memCache.landing(files, counts);
   }
   const meta = ready ? BigInt(dram.meta) + BigInt(lower.extraMeta) : null;
   const local = ready ? BigInt(dram.local) + BigInt(lower.extraLocal) : null;
-  const fsIndex = BigInt(disk?.index ?? 0);
-  const ubsio = hasWc && storageReady ? fsIndex + BigInt(wc.metadata) : null;
-  const total = ready ? meta + local + (ubsio ?? 0n) : null;
-  budgetBytes("budget-total",total);
-  budgetBytes("total-meta",meta);budgetBytes("total-local",local);
-  budgetBytes("total-ubsio", ubsio);
+  const fsIndex = disk ? BigInt(disk.index) : null;
+  const total = ready ? meta + local + (fsIndex ?? 0n) : null;
   budgetBytes("dram-subtotal",dram ? BigInt(dram.meta) + BigInt(dram.local) : null);
   budgetBytes("disk-meta",landed ? disk.extraMeta : null);
   budgetBytes("disk-local",landed ? disk.extraLocal : null);
   const landingSubtotal = landed ? BigInt(disk.extraMeta) + BigInt(disk.extraLocal) + fsIndex : null;
   budgetBytes("disk-subtotal", landingSubtotal);
   renderLocalFsIncrements(files, landed ? disk : null, landingSubtotal, hasFs);
-  output("budget-common",lower ? fmt(lower.common) : "—");
-  for(const [id,bytes] of [["share-meta",meta],["share-local",local],["share-ubsio",ubsio]]){
-    part(id).style.width = total>0n ? Number(bytes)/Number(total)*100+"%" : "0%";
-  }
   const ram=settings.dram?.bytes ?? null;
   const fsBytes=settings.fs.bytes;
   const wcBytes=settings.wc.bytes;
-  const pools=ram!==null && wcBytes!==null ? ram+wcBytes : null;
-  budgetBytes("unique-bytes",ready ? uniqueBytes : null);output("unique-keys",ready ? fmt(uniqueKeys) : "—");
-  budgetBytes("configured-ram",pools);budgetBytes("host-ram",ready ? pools + total - BigInt(wc?.metadataInPool ?? 0) : null);
+  const host = total !== null && ram !== null && wcBytes !== null ? ram + wcBytes + total : null;
+  renderOverviewBudget(host, total, [["meta", meta], ["local", local], ["ubsio", fsIndex]], ram, wcBytes);
   const dBlob=dram ? files.reduce((n,f)=>n+BigInt(f.dramKeys)*BigInt(f.value),0n) : null;
   const fBlob=disk ? files.reduce((n,f,i)=>n+BigInt(disk.counts[i])*BigInt(f.value),0n) : null;
+  renderOverviewWatermark("dram", dBlob, ram);
+  renderOverviewWatermark("fs", fBlob, fsBytes);
   const table=[
-    ["dram",ram,dram ? percentOf(ram, fields.high.valueAsNumber) : null,dram?.keys,dBlob],
-    ["wc",wcBytes,wc?.threshold,wc?.selected.keys,wc?.selected.blob],
-    ["fs",fsBytes,fsBytes===null ? null : localFs.limits(fsBytes).high,disk?.keys,fBlob]
+    ["dram",ram,dram ? percentOf(ram, fields.high.valueAsNumber) : null,dram?.keys,dramFull?.keys,dBlob],
+    ["fs",fsBytes,fsBytes===null ? null : localFs.limits(fsBytes).high,disk?.keys,disk?.quotaKeys,fBlob]
   ];
-  for(const [id,cap,water,count,blob] of table) {
+  for(const [id,cap,water,count,fullCount,blob] of table) {
     budgetBytes("cap-"+id+"-configured",cap);
     budgetBytes("cap-"+id+"-water",water??null);
     output("cap-"+id+"-keys",count==null ? "—" : fmt(count));
+    output("cap-"+id+"-full-keys",fullCount==null ? "—" : fmt(fullCount));
     budgetBytes("cap-"+id+"-blob",blob);
   }
 }
@@ -410,20 +433,18 @@ function readStorageSettings() {
   output("storage-error", message);
   part("storage-error").hidden = !message;
   if (part("localfs").hidden === fs.enabled) {
-    root.querySelectorAll("[data-fs-only]").forEach(el => el.hidden = !fs.enabled);
+    root.querySelectorAll("[data-fs-only]").forEach(el => el.toggleAttribute("hidden", !fs.enabled));
     if (!fs.enabled) clearLocalFs("");
   }
-  root.querySelectorAll("[data-ubsio-only]").forEach(el => el.hidden = !wc.enabled);
-  part("ubsio-cap-group").rowSpan = fs.enabled ? 2 : 1;
-  part("common-line").hidden = !wc.enabled;
   return {fs,wc,message};
 }
 
-function renderLocalFs(files, diskBytes) {
+function renderLocalFs(files, diskBytes, sequenceCount) {
   const err = part("fs-error");
   err.hidden = true;
   try {
-    const results = {sequence: localFs.totals(files, files.map(file => file.sequenceKeys))};
+    const results = {sequence: sequenceCount === null ? null :
+      localFs.totals(files, files.map(file => file.sequenceKeys * sequenceCount))};
     const body = part("fs-files");
     const headers = Array.from(body.parentElement.tHead.rows[0].cells, cell => cell.textContent);
     body.replaceChildren();
@@ -460,7 +481,8 @@ function renderLocalFs(files, diskBytes) {
     output("fs-keys", results.high ? fmt(results.high.keys) : "—");
     budgetBytes("fs-index", results.high?.index ?? null);
     showLocalFsRows(results);
-    return results.high ? {...results.high, ...memCache.landing(files, results.high.counts, {breakdown: true})} : null;
+    return results.high ? {...results.high, quotaKeys:results.quota?.keys,
+      ...memCache.landing(files, results.high.counts, {breakdown: true})} : null;
   } catch (error) {
     clearLocalFs(error.message);
     err.hidden = false;
@@ -470,8 +492,8 @@ function renderLocalFs(files, diskBytes) {
   }
 }
 
-function renderStorage(groups, dramHigh, settings, dramIssue) {
-  const files = storageShapes(groups, dramHigh, settings.fs.enabled);
+function renderStorage(groups, dramScenarios, settings, dramIssue) {
+  const files = storageShapes(groups, dramScenarios.high, settings.fs.enabled);
   let backendIssue = "";
   if (settings.wc.enabled) {
     if (files.some(f=>!Number.isSafeInteger(f.value)||f.value<1||f.value>0xffffffff)) backendIssue="本组 Blob 超出 UBSIO 支持的 1～4,294,967,295 B。";
@@ -480,23 +502,23 @@ function renderStorage(groups, dramHigh, settings, dramIssue) {
   let wc = null, disk = null;
   if (settings.fs.enabled) {
     if (backendIssue) clearLocalFs(backendIssue);
-    else disk = renderLocalFs(files, settings.fs.bytes);
+    else disk = renderLocalFs(files, settings.fs.bytes, settings.sequenceCount);
   }
   if (settings.wc.enabled && !backendIssue && files.length) {
     wc = wcache.estimate(files, settings.wc.bytes, settings.fs.enabled, disk?.keys ?? 0);
   }
   const fsIssue = settings.fs.enabled && !part("fs-error").hidden ? part("fs-error").textContent : "";
   const issue = backendIssue || fsIssue;
-  renderBudget(dramHigh,files,disk,wc,settings,dramIssue || settings.message || issue);
+  renderBudget(dramScenarios,files,disk,wc,settings,dramIssue || settings.message || issue);
   return issue;
 }
 
 function clearPool(reason, settings){
-  budgetBytes("console-usage", null);
-  renderBudget(null, [], null, null, settings, reason);
+  renderBudget({}, [], null, null, settings, reason);
   if (!part("localfs").hidden) clearLocalFs(reason);
-  for (const id of ["key-value","key-size","sequence-value","sequence-allocation"]) budgetBytes(id,null);
-  activeGroups=[];for(const id of ["top-keys","top-meta","top-local","meta","local","key-length","dram-high-keys","basis-example","sequence-keys","sequence-allocation-keys"])output(id,"—");
+  for (const id of ["key-value", "key-size", "sequence-value", "sequence-allocation",
+    "all-sequences-value", "all-sequences-allocation"]) budgetBytes(id, null);
+  activeGroups=[];for(const id of ["top-keys","top-meta","top-local","meta","local","key-length","dram-high-keys","basis-example","sequence-keys","kv-keys","sequence-allocation-keys"])output(id,"—");
   output("chunk-keys","");
   root.querySelectorAll("[data-scenario] td").forEach(td=>td.textContent="—");
   part("groups").replaceChildren();part("group-empty").hidden=false;output("group-empty",reason);
@@ -504,9 +526,20 @@ function clearPool(reason, settings){
   part("key-sample-group").replaceChildren();part("key-sample-choice").hidden=true;showKeySample();
   output("announce",reason);
 }
+function showSequenceCountError(message, count = null) {
+  const label = count === null ? "—" : fmt(count);
+  output("overview-sequence-count", label);
+  output("kv-sequence-count", label);
+  fields.sequenceCount.setAttribute("aria-invalid", String(Boolean(message)));
+  output("sequence-count-error", message);
+  part("sequence-count-error").hidden = !message;
+}
 function render(){
   const dram = readCapacity(fields.dram, {allowZero: false});
-  const settings = {dram, ...readStorageSettings()};
+  const sequenceCount = fields.sequenceCount.valueAsNumber;
+  const validCount = Number.isSafeInteger(sequenceCount) && sequenceCount > 0;
+  const settings = {dram, sequenceCount: validCount ? sequenceCount : null, ...readStorageSettings()};
+  showSequenceCountError(validCount ? "" : "序列个数须为大于 0 的整数。", settings.sequenceCount);
   const p=profiles.get(fields.model.value),t=topo();
   const groupContext=p.name+" · TP "+t.tp+" · PP "+t.pp;
   output("group-context",groupContext);
@@ -550,6 +583,10 @@ function render(){
     if(!groups.length){clearPool("本组参数没有有效的物理缓存组。", settings);return;}
     const samples=groups.flatMap(g=>g.variants);
     const total=groups.reduce((s,g)=>s+g.count,0);
+    if (validCount && !Number.isSafeInteger(total * sequenceCount)) {
+      settings.sequenceCount = null;
+      showSequenceCountError("当前序列长度和个数组合的 Key 总数超出精确计算范围。");
+    }
     const keySelect=part("key-sample-group"),which=keySelect.value;
     values(keySelect,groups.map((_,i)=>i),which,i=>"PP"+groups[i].stage+" · 组"+groups[i].id+" "+groups[i].label);
     part("key-sample-choice").hidden=groups.length<2;showKeySample();
@@ -564,17 +601,21 @@ function render(){
     output("chunk-keys",stateful(p)||isV4(p)?groups.length+" 个 stage/组条目":"每个逻辑块对应 "+fmt(groups.reduce((n,g)=>n+g.variants.length,0))+" 个物理 Key");
     const keysPerSequence = fmt(total);
     output("sequence-keys",keysPerSequence);
+    output("kv-keys",keysPerSequence);
     output("sequence-allocation-keys",keysPerSequence);
-    budgetBytes("sequence-value",groups.reduce((s,g)=>s+g.count*g.net,0));
-    budgetBytes("sequence-allocation",groups.reduce((s,g)=>s+g.count*g.alloc,0));
+    const overviewCount = settings.sequenceCount === null ? null : BigInt(settings.sequenceCount);
+    for (const [name, size] of [["value", "net"], ["allocation", "alloc"]]) {
+      const bytes = groups.reduce((sum, group) => sum + BigInt(group.count) * BigInt(group[size]), 0n);
+      budgetBytes("sequence-" + name, bytes);
+      budgetBytes("all-sequences-" + name, overviewCount === null ? null : bytes * overviewCount);
+    }
     const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,percentOf(dram.bytes,w))) : [null,null,null];
     const v = scenarios[1];
-    const storageIssue = renderStorage(groups, v, settings, dramValid ? "" : err.textContent);
+    const storageIssue = renderStorage(groups, {high:v, full:scenarios[2]}, settings, dramValid ? "" : err.textContent);
     ["low","high","full"].forEach((name,i)=>{
       const v=scenarios[i];const data=v?[fmt(v.keys),scenarioMem(v.used,GiB),scenarioMem(v.meta),scenarioMem(v.local)]:["—","—","—","—"];
       root.querySelectorAll('[data-scenario="'+name+'"] td').forEach((c,j)=>c.textContent=data[j]);
     });
-    budgetBytes("console-usage", v?.used ?? null);
     const highKeys = v ? fmt(v.keys) : "—";
     output("top-keys",highKeys);output("dram-high-keys",highKeys);
     output("top-meta",v?scenarioMem(v.meta):"—");output("top-local",v?scenarioMem(v.local):"—");
@@ -583,7 +624,12 @@ function render(){
     part("summary-notice").hidden = !notice;
     output("summary-notice",notice);
     const tbody=part("groups");tbody.replaceChildren();part("group-empty").hidden=true;
-    groups.forEach((g,i)=>tableRow(tbody,["PP"+g.stage+" · 组"+g.id+" "+g.label,fmt(g.span)+" token",fmt(g.net)+" B",fmt(g.alloc)+" B",v?fmt(v.nums[i]):"—"]));
+    groups.forEach((g,i)=>{
+      tableRow(tbody,["PP"+g.stage+" · 组"+g.id+" "+g.label,fmt(g.span)+" token",mem(g.net),mem(g.alloc),v?fmt(v.nums[i]):"—"]);
+      const row=tbody.lastElementChild;
+      row.cells[2].title=fmt(g.net)+" B";
+      row.cells[3].title=fmt(g.alloc)+" B";
+    });
     output("announce",notice || (v?"高水位 "+fmt(v.keys)+" 个物理 Key。":err.textContent));
     if(estimates&&!actual){
       const draftNote=t.draft?.type==="external"?"配套草稿按配套草稿的精度、分片和保留窗口计入末 stage。":"";

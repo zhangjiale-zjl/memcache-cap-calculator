@@ -11,7 +11,7 @@
 - **主流大模型与复杂 KV 布局**：内置 31 款模型配置（覆盖 Qwen、DeepSeek、GLM、Kimi、MiniMax 系列），支持 GQA/MHA、MLA、SFA、GDN、QSA+GDN+PLE、KDA、压缩 MLA + 滑窗、MSA 等架构。
 - **完整并行与推理参数**：支持 `TP` / `PP` / `PCP` / `DCP` / `KVPP` 并行策略、自定义 `block_size` 与序列长度、多种 KV/索引精度（BF16、FP16、INT8、FP8、MXFP8、FP4、TurboQuant 4-bit）以及投机推理（MTP、DSpark、EAGLE3）。
 - **多级存储容量联合建模**：统一核算 DRAM 池、WCache 内存池与 LocalFS 文件系统的配置容量、淘汰水位、4 KiB 池对齐分配、跨层热 Key 去重以及各 PP Stage / 缓存组明细。
-- **源码级元数据开销与实测对照**：依据 C++ 结构体对齐与堆分配档位精确计算 `MetaService`、`LocalService`、`WCache` 和 `LocalFS` 的常驻元数据内存，并在页面内给出结构公式、完整 `PoolKey` 示例及历史实测对比。
+- **源码级元数据开销与实测对照**：依据 C++ 结构体对齐与堆分配档位估算 `MetaService`、`LocalService` 和 `LocalFS` 文件索引的元数据内存。内存预算为 DRAM 池、WCache 池和这三项元数据之和。页面提供结构公式、完整 `PoolKey` 示例及历史实测对比。
 
 ## 快速开始
 

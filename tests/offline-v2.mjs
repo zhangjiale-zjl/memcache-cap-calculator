@@ -25,10 +25,29 @@ function exercisePage(testLargeCapacities) {
   const budgets = () => ({
     meta:bytes("total-meta"), local:bytes("total-local"), ubsio:bytes("total-ubsio"),
     metadata:bytes("budget-total"), host:bytes("host-ram"), dramKeys:count("cap-dram-keys"),
-    fsKeys:count("cap-fs-keys"), wcKeys:count("cap-wc-keys"), distinct:count("unique-keys"),
+    fsKeys:count("cap-fs-keys"), dramFullKeys:count("cap-dram-full-keys"), fsFullKeys:count("cap-fs-full-keys"),
     kv:[q("key-value").title, q("sequence-value").title, q("sequence-keys").textContent]
   });
-  const result = {normal:budgets(), metaEquation:q("equation-meta").textContent,
+  const visible = element => element.getClientRects().length > 0;
+  const overviewStorage = () => ({
+    pools:q("host-pools").textContent, ratio:q("metadata-ratio").textContent, total:report("donut-total"),
+    services:["meta", "local", "ubsio"].map(name => {
+      const arc = q("arc-" + name), fill = q("share-" + name), track = fill.parentElement;
+      return {name:track.parentElement.querySelector("dt").textContent, visible:visible(track),
+        arcVisible:visible(arc), size:report("total-" + name), percent:q("percent-" + name).textContent,
+        length:parseFloat(arc.getAttribute("stroke-dasharray")), offset:Number(arc.getAttribute("stroke-dashoffset")),
+        fill:parseFloat(fill.style.width), height:getComputedStyle(track).height};
+    }),
+    utilization:["dram", "fs"].map(name => {
+      const output = q("utilization-" + name), fill = q("utilization-" + name + "-fill");
+      return {name:q("utilization-" + name + "-label").textContent, visible:visible(output),
+        value:output.value, fill:parseFloat(fill.style.width), height:getComputedStyle(fill.parentElement).height,
+        blob:report("cap-" + name + "-blob"), capacity:report("cap-" + name + "-configured")};
+    })
+  });
+  const result = {normal:budgets(), ubsioIndex:report("total-ubsio"), fsIndex:report("fs-index"),
+    overviewStorage:overviewStorage(),
+    ubsioShare:parseFloat(q("share-ubsio").style.width), metaEquation:q("equation-meta").textContent,
     localEquation:q("equation-local").textContent,
     shared:["meta","local"].map(service => q("equation-shared-" + service).firstElementChild.title),
     fsFormula:q("fs-index-formula").textContent, fsHistory:q("fs-observation").textContent,
@@ -133,9 +152,39 @@ function exercisePage(testLargeCapacities) {
     dramColumns:[...dramDetail.querySelector("table").rows].map(row=>row.cells.length),
     stageOpeners:[...document.querySelectorAll('button[popovertarget="mc-group-detail"]:not([popovertargetaction])')].map(button=>button.id)
   };
+  const capacityTable = q("capacity").querySelector("table");
+  const stageButton = q("group-trigger"), stageDialog = q("group-detail");
+  const tableWrap = capacityTable.parentElement;
+  const capHead = q("capacity-heading").parentElement, buttonRect = stageButton.getBoundingClientRect();
+  const rightAligned = stageButton.parentElement === capHead && capHead.nextElementSibling === tableWrap &&
+    buttonRect.left > q("capacity-heading").getBoundingClientRect().right &&
+    Math.abs(buttonRect.right - capHead.getBoundingClientRect().right) < 1;
+  const stageStyle = getComputedStyle(stageButton);
+  const stageCells = () => [...q("groups").rows].map(row => [2, 3].map(i =>
+    ({label:row.cells[i].textContent, title:row.cells[i].title})));
+  stageButton.click();
+  const stagesOpen = stageDialog.matches(":popover-open");
+  result.stageGroups = stageCells();
+  stageDialog.querySelector('[popovertargetaction="hide"]').click();
+  result.stageAction = {rightAligned, background:stageStyle.backgroundColor, outline:stageStyle.borderTopWidth,
+    opened:stagesOpen, closed:!stageDialog.matches(":popover-open")};
+  const dcp = fields.dcp, dcpLabel = dcp.selectedOptions[0].text;
+  const intrinsicDcp = dcp.cloneNode();
+  intrinsicDcp.removeAttribute("id");
+  intrinsicDcp.removeAttribute("name");
+  intrinsicDcp.append(new Option(dcpLabel));
+  const {font, paddingInlineStart, paddingInlineEnd} = getComputedStyle(dcp);
+  Object.assign(intrinsicDcp.style, {position:"absolute", visibility:"hidden", width:"max-content",
+    font, paddingInlineStart, paddingInlineEnd});
+  dcp.after(intrinsicDcp);
+  result.dcp = {label:dcpLabel, width:dcp.offsetWidth, requiredWidth:intrinsicDcp.offsetWidth};
+  intrinsicDcp.remove();
+  const rowKeyCount = row => Number(row.cells[1].textContent.replaceAll(",", ""));
+  result.fullDetailKeys = [rowKeyCount(dramDetail.querySelector('[data-scenario="full"]')),
+    rowKeyCount(q("fs-rows").querySelector('[data-fs-scenario="quota"]'))];
   const originalHigh = fields.high.value;
   setCapacity("high", "85");
-  result.adjustedDramKeys = [count("dram-high-keys"), count("cap-dram-keys")];
+  result.adjustedDramKeys = [count("dram-high-keys"), count("cap-dram-keys"), count("cap-dram-full-keys")];
   setCapacity("high", originalHigh);
   function setCapacity(name, value, commit = false) {
     const field = fields[name];
@@ -143,16 +192,68 @@ function exercisePage(testLargeCapacities) {
     field.dispatchEvent(new Event("input", {bubbles:true}));
     if (commit) field.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true}));
   }
+  if (testLargeCapacities) {
+    const landingKeys = () => document.querySelector('[data-fs-scenario="sequence"]').cells[1].textContent;
+    const overview = q("overview"), overviewStyle = getComputedStyle(overview);
+    const overviewRect = overview.getBoundingClientRect(), controlsRect = q("controls").getBoundingClientRect();
+    const kvSummary = q("kv-heading").closest("section"), donut = q("donut-total").closest("figure").querySelector("svg");
+    const kvColumns = [...kvSummary.querySelectorAll(".mc-kv-stage")];
+    const kvState = () => ({pill:kvSummary.querySelector(".mc-kv-caption").textContent,
+      single:report("sequence-value"), total:report("all-sequences-value"),
+      allocation:report("sequence-allocation"), totalAllocation:report("all-sequences-allocation")});
+    result.capacitySections = [...q("capacity").children].map(el => el.tagName);
+    result.overviewLayout = {
+      bands:[...overview.children].map(el => [el.className, getComputedStyle(el).borderTopWidth]),
+      stretched:overviewStyle.alignSelf === "stretch" && overviewStyle.justifyContent === "space-between" &&
+        Math.abs(overviewRect.top - controlsRect.top) < 1 && Math.abs(overviewRect.bottom - controlsRect.bottom) < 1,
+      background:overviewStyle.backgroundColor, headings:kvColumns.map(column => column.firstElementChild.textContent),
+      equalColumns:kvColumns.every(column => column.offsetWidth === kvColumns[0].offsetWidth),
+      hiddenMetrics:["sequence-keys", "key-size", "sequence-allocation-keys", "sequence-allocation", "all-sequences-allocation"]
+        .every(id => !visible(q(id))), donut:[donut.namespaceURI, donut.clientWidth, donut.clientHeight]
+    };
+    result.capacityColumns = [...capacityTable.tHead.rows[0].cells].map(cell => cell.textContent);
+    result.capacityMedia = [...capacityTable.querySelectorAll('tbody th[scope="row"]')].map(cell => cell.textContent);
+    result.adaptiveGroupSizes = ["1", "128", "8192"].map(value => {
+      setCapacity("block", value);
+      return stageCells();
+    });
+    setCapacity("block", fields.block.defaultValue);
+    result.defaultSequence = {count:fields.sequenceCount.value, landingKeys:landingKeys()};
+    result.singleSequenceOverview = kvState();
+    setCapacity("sequenceCount", "10");
+    result.tenSequences = {budget:budgets(), landingKeys:landingKeys(), overview:kvState()};
+    setCapacity("block", "192");
+    const largeCount = Math.floor(Number.MAX_SAFE_INTEGER / count("sequence-keys")) - 17;
+    setCapacity("sequenceCount", String(largeCount));
+    result.largeSequenceBatch = {count:largeCount, overview:kvState()};
+    setCapacity("sequenceCount", String(Number.MAX_SAFE_INTEGER));
+    result.overflowSequence = {error:q("sequence-count-error").textContent, overview:kvState()};
+    setCapacity("block", fields.block.defaultValue);
+    setCapacity("sequence", "16K", true);
+    const sameLengthBudget = budgets();
+    setCapacity("sequenceCount", "3");
+    result.sequenceBatch = {length:fields.sequence.value,
+      singleKeys:count("sequence-keys"), landingKeys:landingKeys(), budget:budgets(), sameLengthBudget};
+    result.invalidSequenceCounts = ["", "0", "1.5", "-1"].map(value => {
+      setCapacity("sequenceCount", value);
+      return [fields.sequenceCount.getAttribute("aria-invalid"), q("sequence-count-error").textContent, landingKeys(), budgets(), kvState().total];
+    });
+    setCapacity("sequenceCount", "1");
+    setCapacity("sequence", "32768");
+    result.restoredLandingKeys = landingKeys();
+  }
   function storageState() {
+    const capacityMedia = [...capacityTable.querySelectorAll('tbody:not([hidden]) th[scope="row"]')]
+      .map(cell => cell.textContent);
     return {wc:fields.wcCapacity.value, fs:fields.fsCapacity.value, fsDisabled:fields.fsCapacity.disabled,
       fsInvalid:fields.fsCapacity.getAttribute("aria-invalid"),
-      error:q("storage-error").textContent, capacityHidden:q("ubsio-cap-group").closest("tbody").hidden,
-      diskHidden:q("localfs").hidden, ubsioHidden:q("total-ubsio").closest("[data-ubsio-only]").hidden,
-      commonHidden:q("common-line").hidden, rowSpan:q("ubsio-cap-group").rowSpan,
+      error:q("storage-error").textContent, capacityMedia,
+      overview:overviewStorage(),
+      diskHidden:q("localfs").hidden, ubsioHidden:q("total-ubsio").closest("[data-fs-only]").hidden,
       fileRows:q("fs-files").rows.length, detailDiskKeys:count("fs-keys"),
       fileBreakdownHidden:q("fs-files").closest("[data-fs-only]").hidden,
       incrementHidden:q("fs-increments").hidden, capacityBreakdownHidden:q("fs-capacity-breakdown").hidden,
-      pool:bytes("configured-ram"), dramMetadata:bytes("dram-subtotal"), diskMetadata:bytes("disk-subtotal")};
+      dramMetadata:bytes("dram-subtotal"), diskMetadata:bytes("disk-subtotal")};
   }
   setCapacity("wcCapacity", "");
   result.incompleteWCache = storageState();
@@ -169,16 +270,17 @@ function exercisePage(testLargeCapacities) {
   result.reenabled = {state:storageState(), budget:budgets()};
   if (testLargeCapacities) {
     const pools = [["dram", "dram"], ["wcCapacity", "wc"], ["fsCapacity", "fs"]];
+    const reportedPools = ["dram", "fs"];
     const fieldsState = () => pools.map(([name]) => fields[name].value);
     const capacityState = () => ({
-      summaries:pools.map(([, id]) => ({
+      summaries:Object.fromEntries(reportedPools.map(id => [id, {
         configured:report("cap-" + id + "-configured"),
         water:report("cap-" + id + "-water"),
         keys:count("cap-" + id + "-keys"),
+        fullKeys:count("cap-" + id + "-full-keys"),
         blob:report("cap-" + id + "-blob")
-      })),
-      ram:report("configured-ram"), host:report("host-ram"),
-      metadata:report("budget-total"), unique:report("unique-bytes"),
+      }])),
+      host:report("host-ram"), metadata:report("budget-total"),
       localFs:fsBreakdown(),
       invalid:pools.map(([name]) => fields[name].getAttribute("aria-invalid")),
       errors:["errors", "storage-error", "fs-error"].filter(id => !q(id).hidden).map(id => q(id).textContent)
@@ -188,7 +290,6 @@ function exercisePage(testLargeCapacities) {
         : new FocusEvent("focusout", {bubbles:true});
       fields[name].dispatchEvent(event);
     };
-    result.hint = q("capacity-hint").textContent;
     result.large = ["100T", "100P", "1000P"].map(value => {
       setCapacity("fsCapacity", "0");
       setCapacity("dram", value);
@@ -203,18 +304,17 @@ function exercisePage(testLargeCapacities) {
       const focusout = {values:fieldsState(), capacity:capacityState()};
       return {memoryOnly, input, enter, focusout};
     });
-    result.invalidCapacities = pools.map(([name], index) => ["1001P", "1000.000000000000000001P"].map(value => {
+    result.invalidCapacities = pools.map(([name, id], index) => ["1001P", "1000.000000000000000001P"].map(value => {
       setCapacity(name, value, true);
       const invalid = capacityState();
       setCapacity(name, "1000P");
-      return {invalid:invalid.invalid[index], configured:invalid.summaries[index].configured, errors:invalid.errors};
+      return {invalid:invalid.invalid[index], configured:invalid.summaries[id]?.configured ?? null, errors:invalid.errors};
     }));
     const fractional = "999.999999999999999P";
-    result.fractional = pools.map(([name], index) => {
+    result.fractional = pools.map(([name, id], index) => {
       setCapacity(name, fractional, true);
       const state = capacityState();
-      const {configured, water} = state.summaries[index];
-      const observed = {value:fields[name].value, invalid:state.invalid[index], cap:configured, water};
+      const observed = {value:fields[name].value, invalid:state.invalid[index], summary:state.summaries[id] ?? null};
       setCapacity(name, "1000P");
       return observed;
     });
@@ -244,7 +344,7 @@ async function variant(name, module, edit) {
   const file = join(root,"calculator.html");
   await writeFile(file,html.replace("</body>",()=>run+"\n</body>"));
   const initialHash = name === "grow-pending" ? "#mc-fs-observation" : "";
-  const windowSize = initialHash ? "500,900" : "1280,900";
+  const windowSize = initialHash ? "500,900" : name === "grow-blob" ? "768,900" : "1280,900";
   const child = spawnSync(browser, ["--headless", "--disable-gpu", "--disable-background-networking",
     "--disable-component-update", "--no-first-run", "--no-default-browser-check", "--enable-logging=stderr",
     "--window-size=" + windowSize, "--user-data-dir=" + join(work,"browser-profile"), "--dump-dom", pathToFileURL(file).href + initialHash],
@@ -257,8 +357,60 @@ async function variant(name, module, edit) {
 }
 
 const reference=await variant("reference");
-assert.equal(reference.normal.metadata,11280990);
-assert.equal(reference.normal.host,122417848926);
+assert.deepEqual(reference.ubsioIndex,{label:"1.572 MiB", bytes:"1648194"});
+assert.deepEqual(reference.ubsioIndex,reference.fsIndex);
+assert.equal(reference.normal.metadata,8656230);
+assert.equal(reference.normal.host,122415224166);
+assert.equal(reference.normal.metadata,reference.normal.meta + reference.normal.local + reference.normal.ubsio);
+assert.ok(Math.abs(reference.ubsioShare - 100 * reference.normal.ubsio / reference.normal.metadata) < 0.0001);
+assert.deepEqual(reference.capacitySections,["DIV", "DIV"]);
+assert.deepEqual(reference.overviewLayout, {
+  bands:[["mc-console-totals", "0px"], ["mc-kv-summary", "1px"], ["mc-service-split", "1px"], ["mc-utilization", "1px"]],
+  stretched:true, background:"rgb(255, 255, 255)", headings:["单 Key", "单序列", "总序列"],
+  equalColumns:true, donut:["http://www.w3.org/2000/svg", 96, 96], hiddenMetrics:true
+});
+assert.deepEqual(reference.capacityColumns,["存储层", "介质", "配置容量", "淘汰高水位", "高水位物理 Key", "池满物理 Key", "高水位 KV Blob"]);
+assert.deepEqual(reference.capacityMedia,["DRAM", "LocalFS"]);
+assert.deepEqual(reference.stageAction,{rightAligned:true, background:"rgb(237, 244, 249)", outline:"1px", opened:true, closed:true});
+function assertDcp({label, width, requiredWidth}) {
+  assert.equal(label,"1（关闭）");
+  assert.ok(width >= requiredWidth, `DCP select is ${width}px wide and needs ${requiredWidth}px`);
+}
+assertDcp(reference.dcp);
+const groupSizes = [["128 KiB", "131,072 B"], ["16 MiB", "16,777,216 B"], ["1 GiB", "1,073,741,824 B"]];
+assert.deepEqual(reference.adaptiveGroupSizes, groupSizes.map(([label, title]) => [[{label, title}, {label, title}]]));
+assert.deepEqual(reference.stageGroups, reference.adaptiveGroupSizes[1]);
+assert.deepEqual(reference.fullDetailKeys,[4096,5759]);
+assert.deepEqual([reference.normal.dramFullKeys,reference.normal.fsFullKeys],reference.fullDetailKeys);
+assert.deepEqual(reference.defaultSequence,{count:"1", landingKeys:"512"});
+const single = reference.singleSequenceOverview;
+const ten = reference.tenSequences;
+assert.equal(single.pill,"单序列 512 Key · 1 条序列");
+assert.deepEqual(single.total,single.single);
+assert.deepEqual(single.totalAllocation,single.allocation);
+assert.deepEqual(ten.budget,reference.normal);
+assert.equal(ten.landingKeys,"5,120");
+assert.equal(ten.overview.pill,"单序列 512 Key · 10 条序列");
+assert.deepEqual(ten.overview.single,single.single);
+assert.deepEqual(ten.overview.allocation,single.allocation);
+assert.deepEqual(ten.overview.total,{label:"80 GiB", bytes:String(BigInt(single.single.bytes) * 10n)});
+assert.deepEqual(ten.overview.totalAllocation,{label:"80 GiB", bytes:String(BigInt(single.allocation.bytes) * 10n)});
+const largeBatch = reference.largeSequenceBatch;
+for (const [single, total] of [["single", "total"], ["allocation", "totalAllocation"]]) {
+  const exact = BigInt(largeBatch.overview[single].bytes) * BigInt(largeBatch.count);
+  assert.ok(exact > BigInt(Number.MAX_SAFE_INTEGER));
+  assert.equal(largeBatch.overview[total].bytes,String(exact));
+  assert.match(largeBatch.overview[total].label,/ PiB$/);
+  assert.deepEqual(reference.overflowSequence.overview[total],{label:"—", bytes:""});
+}
+assert.match(reference.overflowSequence.error,/Key 总数超出精确计算范围/);
+const {budget: batchBudget, sameLengthBudget, ...sequenceBatch} = reference.sequenceBatch;
+assert.deepEqual(sequenceBatch,{length:"16384", singleKeys:256, landingKeys:"768"});
+assert.deepEqual(batchBudget,sameLengthBudget);
+for (const state of reference.invalidSequenceCounts) {
+  assert.deepEqual(state,["true","序列个数须为大于 0 的整数。","—",sameLengthBudget,{label:"—",bytes:""}]);
+}
+assert.equal(reference.restoredLandingKeys,"512");
 const tabIds = ["core", "meta", "fs", "layout"].map(name => "mc-formula-tab-" + name);
 const panelIds = ["mc-formula-core", "mc-meta-basis", "mc-formula-localfs", "mc-formula-layout"];
 const tabState = (index, open = true) => ({
@@ -353,6 +505,46 @@ assert.deepEqual(reference.detailMetrics, {
 });
 assert.equal(reference.adjustedDramKeys[0],reference.adjustedDramKeys[1]);
 assert.ok(reference.adjustedDramKeys[0]<reference.normal.dramKeys);
+assert.equal(reference.adjustedDramKeys[2],reference.normal.dramFullKeys);
+function assertOverviewStorage(overview, budget, pools, hasLocalFs) {
+  assert.equal(overview.pools,pools);
+  const budgetFormat = new Intl.NumberFormat("zh-CN", {style:"percent", maximumFractionDigits:3});
+  const shareFormat = new Intl.NumberFormat("zh-CN", {style:"percent", minimumFractionDigits:1, maximumFractionDigits:1});
+  assert.equal(overview.ratio,"占总内存 " + budgetFormat.format(budget.metadata / budget.host));
+  assert.equal(overview.total.bytes,String(budget.metadata));
+  assert.deepEqual(overview.services.map(service => service.name),["MetaService", "LocalService", "UBSIO"]);
+  let offset = 0;
+  for (const [index, name] of ["meta", "local", "ubsio"].entries()) {
+    const service = overview.services[index];
+    const shown = index < 2 || hasLocalFs;
+    const ratio = budget[name] / budget.metadata;
+    assert.equal(service.visible,shown);
+    assert.equal(service.arcVisible,shown);
+    assert.equal(service.size.bytes,shown ? String(budget[name]) : "");
+    assert.equal(service.percent,shown ? shareFormat.format(ratio) : "—");
+    if (shown) assert.equal(service.height,"3px");
+    assert.ok(Math.abs(service.length - ratio * 100) < 0.0001);
+    assert.ok(Math.abs(service.fill - service.length) < 0.0001);
+    assert.ok(Math.abs(service.offset + offset) < 0.0001);
+    offset += service.length;
+  }
+  assert.ok(Math.abs(offset - 100) < 0.0001);
+  assert.deepEqual(overview.utilization.map(pool => pool.name),["DRAM 池", "LocalFS"]);
+  for (const [index, pool] of overview.utilization.entries()) {
+    const shown = index === 0 || hasLocalFs;
+    assert.equal(pool.visible,shown);
+    if (shown) {
+      const percent = Number(pool.blob.bytes) / Number(pool.capacity.bytes) * 100;
+      assert.ok(percent > 0 && percent <= 100);
+      assert.equal(pool.value,`${pool.blob.label} / ${pool.capacity.label} (${Math.round(percent)}%)`);
+      assert.equal(pool.height,"6px");
+      assert.ok(Math.abs(pool.fill - percent) < 0.0001);
+    } else {
+      assert.equal(pool.fill,0);
+    }
+  }
+}
+assertOverviewStorage(reference.overviewStorage,reference.normal,"DRAM 64 GiB + WCache 50 GiB",true);
 assert.equal(reference.incompleteWCache.fs,"100");
 assert.ok(reference.incompleteWCache.fsDisabled);
 assert.match(reference.incompleteWCache.error,/WCache 池容量/);
@@ -362,34 +554,38 @@ assert.equal(off.state.wc,"0");
 assert.equal(off.state.fs,"0");
 assert.equal(off.state.fsInvalid,null);
 assert.equal(off.state.error,"");
-assert.ok(off.state.fsDisabled && off.state.capacityHidden && off.state.diskHidden &&
-  off.state.ubsioHidden && off.state.commonHidden);
+assert.ok(off.state.fsDisabled && off.state.diskHidden && off.state.ubsioHidden);
+assert.deepEqual(off.state.capacityMedia,["DRAM"]);
 assert.equal(off.state.detailDiskKeys,null);
 assert.ok(off.state.fileBreakdownHidden);
 assert.ok(off.state.incrementHidden && off.state.capacityBreakdownHidden);
 assert.equal(off.state.fileRows,0);
-assert.equal(off.state.pool,64*2**30);
 assert.equal(off.state.diskMetadata,0);
 assert.equal(off.budget.ubsio,0);
 assert.equal(off.budget.metadata,off.state.dramMetadata);
 assert.equal(off.budget.metadata,off.budget.meta+off.budget.local);
-assert.equal(off.budget.host,off.state.pool+off.budget.metadata);
-assert.equal(off.budget.distinct,off.budget.dramKeys);
+assert.equal(off.budget.host,64*2**30+off.budget.metadata);
 assert.equal(off.budget.fsKeys,null);
-assert.equal(off.budget.wcKeys,null);
+assert.equal(off.budget.fsFullKeys,null);
+assertOverviewStorage(off.state.overview,off.budget,"DRAM 64 GiB",false);
 assert.deepEqual(reference.attemptedLocalFs,off);
 assert.equal(reference.memoryState.fs,"0");
-assert.equal(reference.memoryState.rowSpan,1);
-assert.ok(!reference.memoryState.fsDisabled && !reference.memoryState.capacityHidden && reference.memoryState.diskHidden);
+assert.ok(!reference.memoryState.fsDisabled && reference.memoryState.diskHidden);
+assert.deepEqual(reference.memoryState.capacityMedia,["DRAM"]);
 assert.equal(reference.memoryOnly.fsKeys,null);
-assert.ok(reference.memoryOnly.wcKeys>0);
+assert.ok(reference.memoryOnly.meta>off.budget.meta);
+assert.ok(reference.memoryState.ubsioHidden);
+assert.equal(reference.memoryOnly.ubsio,0);
+assert.equal(reference.memoryOnly.host,65*2**30+reference.memoryOnly.metadata);
+assertOverviewStorage(reference.memoryState.overview,reference.memoryOnly,"DRAM 64 GiB + WCache 1 GiB",false);
 assert.equal(reference.reenabled.state.fs,"128");
-assert.equal(reference.reenabled.state.rowSpan,2);
+assert.deepEqual(reference.reenabled.state.capacityMedia,["DRAM", "LocalFS"]);
 assert.ok(!reference.reenabled.state.diskHidden && reference.reenabled.budget.fsKeys>0);
+assert.ok(!reference.reenabled.state.ubsioHidden);
 assert.ok(!reference.reenabled.state.fileBreakdownHidden);
 assert.ok(!reference.reenabled.state.incrementHidden && !reference.reenabled.state.capacityBreakdownHidden);
 assert.equal(reference.reenabled.state.detailDiskKeys,reference.reenabled.budget.fsKeys);
-assert.match(reference.hint, /1T = 1024 GiB，1P = 1024T/);
+assertOverviewStorage(reference.reenabled.state.overview,reference.reenabled.budget,"DRAM 64 GiB + WCache 1 GiB",true);
 for (const [i, [input, gib, label]] of [["100T", 102400n, "100 TiB"], ["100P", 104857600n, "100 PiB"],
   ["1000P", 1048576000n, "1,000 PiB"]].entries()) {
   const {memoryOnly, input:typed, enter, focusout} = reference.large[i];
@@ -398,36 +594,34 @@ for (const [i, [input, gib, label]] of [["100T", 102400n, "100 TiB"], ["100P", 1
   assert.deepEqual(enter.values, Array(3).fill(String(gib)));
   assert.deepEqual(focusout, enter);
   assert.deepEqual(typed.capacity, enter.capacity);
-  const {summaries, errors, invalid, ram, host, metadata, unique, localFs} = typed.capacity;
+  const {summaries, errors, invalid, host, metadata, localFs} = typed.capacity;
   assert.deepEqual(errors, []);
   assert.deepEqual(invalid, Array(3).fill("false"));
-  assert.equal(ram.bytes, String(capacity * 2n));
-  assert.equal(BigInt(host.bytes), BigInt(ram.bytes) + BigInt(metadata.bytes));
-  assert.ok(BigInt(unique.bytes) > 0n);
-  for (const pool of summaries) assert.deepEqual(pool.configured, {label, bytes:String(capacity)});
-  assert.equal(summaries[0].water.bytes, String(capacity * 90n / 100n));
-  assert.equal(summaries[2].water.bytes, String(capacity * 81n / 100n));
-  for (const pool of [summaries[0], summaries[2], memoryOnly.summaries[1]]) {
+  assert.equal(BigInt(host.bytes), capacity * 2n + BigInt(metadata.bytes));
+  for (const pool of Object.values(summaries)) assert.deepEqual(pool.configured, {label, bytes:String(capacity)});
+  assert.equal(summaries.dram.water.bytes, String(capacity * 90n / 100n));
+  assert.equal(summaries.fs.water.bytes, String(capacity * 81n / 100n));
+  for (const pool of Object.values(summaries)) {
     assert.ok(Number.isSafeInteger(pool.keys) && pool.keys > 0);
+    assert.ok(Number.isSafeInteger(pool.fullKeys) && pool.fullKeys >= pool.keys);
     assert.ok(BigInt(pool.blob.bytes) > 0n && BigInt(pool.blob.bytes) <= BigInt(pool.water.bytes));
     assert.match(pool.blob.label, / (TiB|PiB)$/);
   }
   assert.deepEqual(memoryOnly.errors, []);
-  assert.equal(memoryOnly.summaries[1].water.bytes, String(capacity * 83n / 100n));
-  assert.equal(summaries[1].keys, 0);
-  assertLocalFsBreakdown(localFs, summaries[0].keys, summaries[2].keys, capacity);
+  assert.equal(BigInt(memoryOnly.host.bytes), capacity * 2n + BigInt(memoryOnly.metadata.bytes));
+  assertLocalFsBreakdown(localFs, summaries.dram.keys, summaries.fs.keys, capacity);
   assert.match(localFs.disk[3].label, / (TiB|PiB)$/);
   assert.ok(memoryOnly.localFs.incrementHidden && memoryOnly.localFs.capacityHidden);
 }
 const largeBackendOnly = reference.largeBackendOnly;
 assert.deepEqual(largeBackendOnly.errors, []);
-assert.ok(largeBackendOnly.summaries[2].keys > largeBackendOnly.summaries[0].keys);
-assertLocalFsBreakdown(largeBackendOnly.localFs, largeBackendOnly.summaries[0].keys,
-  largeBackendOnly.summaries[2].keys, 1000n * 2n ** 50n);
+assert.ok(largeBackendOnly.summaries.fs.keys > largeBackendOnly.summaries.dram.keys);
+assertLocalFsBreakdown(largeBackendOnly.localFs, largeBackendOnly.summaries.dram.keys,
+  largeBackendOnly.summaries.fs.keys, 1000n * 2n ** 50n);
 for (const [i, pool] of ["DRAM", "WCache", "LocalFS"].entries()) {
   for (const entry of reference.invalidCapacities[i]) {
     assert.equal(entry.invalid, "true");
-    assert.deepEqual(entry.configured, {label:"—", bytes:""});
+    assert.deepEqual(entry.configured, i === 1 ? null : {label:"—", bytes:""});
     assert.equal(entry.errors.length, 1);
     assert.ok(entry.errors[0].startsWith(pool));
     assert.match(entry.errors[0], /1,000 PiB（1,048,576,000 GiB）.*100T.*100P/);
@@ -438,14 +632,19 @@ for (const [i, pool] of ["DRAM", "WCache", "LocalFS"].entries()) {
   const ninetyPercent = bytes => bytes * 90n / 100n;
   assert.equal(fractional.value, "1048575999.999999998951424");
   assert.equal(fractional.invalid, i === 1 ? "true" : "false");
-  assert.equal(fractional.cap.bytes, i === 1 ? "" : String(fractionalBytes));
-  assert.equal(fractional.water.bytes, [String(ninetyPercent(fractionalBytes)), "",
-    String(ninetyPercent(ninetyPercent(fractionalBytes)))][i]);
+  if (i === 1) {
+    assert.equal(fractional.summary,null);
+  } else {
+    assert.equal(fractional.summary.configured.bytes,String(fractionalBytes));
+    const water = ninetyPercent(fractionalBytes);
+    assert.equal(fractional.summary.water.bytes,String(i === 0 ? water : ninetyPercent(water)));
+  }
 }
 assert.match(reference.shared[0],/MmcMemBlob 288 − 144/);
 assert.match(reference.shared[1],/MmcMemBlobDesc 96 − 48/);
 const grow=await variant("grow-blob","memcache/meta-service",'metaServiceLayout.types["mem-blob"].size += 8;');
 const n=reference.normal;
+assertDcp(grow.dcp);
 assert.equal(grow.normal.meta-n.meta,16*(n.dramKeys+n.fsKeys));
 assert.equal(grow.normal.local,n.local);
 assert.match(grow.metaEquation,/576 \+ 2×S \+ H$/);
@@ -456,7 +655,7 @@ assert.match(grow.memHistory,/973\.09.*323\.08.*972 和 320/);
 const add=await variant("add-local","memcache/local-service",`
 localServiceLayout.types.tag = {name:"TestTag",size:24,align:8};
 localServiceLayout.allocations.push({type:"tag",owners:{dram:1,shared:1,backend:1}});`);
-assert.equal(add.normal.local-n.local,32*n.distinct);
+assert.equal(add.normal.local-n.local,32*Math.max(n.dramKeys,n.fsKeys));
 assert.equal(add.normal.meta,n.meta);
 assert.equal(add.localRows,reference.localRows+1);
 assert.match(add.localTable,/TestTag/);
@@ -483,13 +682,12 @@ assert.match(embedded.fsHistory,/317\.285～317\.873.*334 B\/Key/);
 
 const pending=await variant("grow-pending","ubsio/wcache",'wcacheLayout.types.sliceRef.size += 16;');
 assert.deepEqual(pending.formulaBoot, tabState(2));
+assert.deepEqual(pending.stageAction,reference.stageAction);
 assert.equal(pending.metaLayout.columns, 1);
 assert.equal(pending.metaLayout.tabColumns, 2);
 assert.equal(pending.fsFile.rowLayout, "grid");
 assert.ok(pending.fsFile.fitsPanel);
 assert.equal(pending.normal.ubsio,n.ubsio);
-assert.ok(reference.memoryOnly.wcKeys>0);
-assert.equal(pending.memoryOnly.ubsio-reference.memoryOnly.ubsio,16*reference.memoryOnly.wcKeys);
-assert.equal(pending.memoryOnly.host-reference.memoryOnly.host,16*reference.memoryOnly.wcKeys);
+assert.deepEqual(pending.memoryOnly,reference.memoryOnly);
 for (const v of [grow,add,remove,embedded,pending]) assert.deepEqual(v.normal.kv,n.kv);
-console.log("Passed file:// formula tabs, LocalFS breakdowns, three storage pools through 1000 PiB, and five single-component mutations.");
+console.log("Passed file:// overview telemetry, adaptive Stage group units, formula tabs, LocalFS breakdowns, three storage pools through 1000 PiB, and five single-component mutations.");

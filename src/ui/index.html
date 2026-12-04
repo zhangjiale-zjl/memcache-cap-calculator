@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MemCache &amp; UBS IO | 缓存容量计算器</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%23193d59%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%227%22%20width%3D%2220%22%20height%3D%224%22%20rx%3D%221.5%22%20fill%3D%22%238dbce8%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%2214%22%20width%3D%2215%22%20height%3D%224%22%20rx%3D%221.5%22%20fill%3D%22%2366cbbb%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%2221%22%20width%3D%2211%22%20height%3D%224%22%20rx%3D%221.5%22%20fill%3D%22%23f2bf79%22%2F%3E%3C%2Fsvg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20fill%3D%22none%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22bgA%22%20x1%3D%228%22%20y1%3D%224%22%20x2%3D%2256%22%20y2%3D%2260%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%230f2438%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23081523%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22topA%22%20x1%3D%2214%22%20y1%3D%2212%22%20x2%3D%2250%22%20y2%3D%2230%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%2360a5fa%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%232563eb%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22midA%22%20x1%3D%2214%22%20y1%3D%2226%22%20x2%3D%2250%22%20y2%3D%2242%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%2338bdf8%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%230ea5e9%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22botA%22%20x1%3D%2214%22%20y1%3D%2236%22%20x2%3D%2250%22%20y2%3D%2254%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%232dd4bf%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%230d9488%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22url(%23bgA)%22%2F%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%2262%22%20height%3D%2262%22%20rx%3D%2214%22%20stroke%3D%22%23ffffff%22%20stroke-opacity%3D%220.08%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20d%3D%22M32%2054L10%2042.5L32%2031L54%2042.5L32%2054Z%22%20fill%3D%22url(%23botA)%22%2F%3E%3Cpath%20d%3D%22M10%2042.5L32%2054L54%2042.5%22%20stroke%3D%22%2399f6e4%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M32%2043.5L10%2032L32%2020.5L54%2032L32%2043.5Z%22%20fill%3D%22url(%23midA)%22%20fill-opacity%3D%220.88%22%2F%3E%3Cpath%20d%3D%22M10%2032L32%2043.5L54%2032%22%20stroke%3D%22%23bae6fd%22%20stroke-opacity%3D%220.6%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M32%2033L10%2021.5L32%2010L54%2021.5L32%2033Z%22%20fill%3D%22url(%23topA)%22%2F%3E%3Cpath%20d%3D%22M32%2033L10%2021.5L32%2010L54%2021.5L32%2033Z%22%20stroke%3D%22%23bfdbfe%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%221.2%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2221.5%22%20r%3D%223.2%22%20fill%3D%22%23eff6ff%22%2F%3E%3C%2Fsvg%3E">
 <style>
 /* @embed styles */
 </style>
@@ -42,11 +42,11 @@
         <select id="mc-model" name="model"></select>
       </div>
       <section class="mc-form-section" aria-labelledby="mc-controls-heading">
-        <header class="mc-section-title"><h2 id="mc-controls-heading">池化配置</h2><small id="mc-capacity-hint">1T = 1024 GiB，1P = 1024T，回车换算</small></header>
+        <h2 id="mc-controls-heading">池化配置</h2>
         <div class="mc-param-row" role="group" aria-label="DRAM">
           <h3 class="mc-row-title">DRAM</h3>
           <div class="mc-row-values">
-              <label class="mc-field" for="mc-dram">池容量<span class="mc-with-unit"><input id="mc-dram" name="dram" type="text" data-quantity="capacity" value="64" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="DRAM 池容量（GiB）" aria-describedby="mc-capacity-hint" aria-errormessage="mc-errors"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
+              <label class="mc-field" for="mc-dram">池容量<span class="mc-with-unit"><input id="mc-dram" name="dram" type="text" data-quantity="capacity" value="64" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="DRAM 池容量（GiB）" aria-errormessage="mc-errors"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
               <label class="mc-field" for="mc-low">低水位<span class="mc-with-unit"><input id="mc-low" name="low" type="number" value="80" min="0" max="99" step="1" aria-label="DRAM 低水位（百分比）"><span class="mc-unit">%</span></span></label>
               <label class="mc-field" for="mc-high">高水位<span class="mc-with-unit"><input id="mc-high" name="high" type="number" value="90" min="1" max="100" step="1" aria-label="DRAM 高水位（百分比）"><span class="mc-unit">%</span></span></label>
           </div>
@@ -54,14 +54,14 @@
         <div class="mc-param-row" role="group" aria-label="UBSIO">
           <h3 class="mc-row-title">UBSIO</h3>
           <div class="mc-row-values">
-              <label class="mc-field" for="mc-wc-capacity" title="填 0 关闭 UBSIO">WCache 池容量<span class="mc-with-unit"><input id="mc-wc-capacity" name="wcCapacity" type="text" data-quantity="capacity" value="50" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="UBSIO WCache 内存池容量（GiB）" aria-describedby="mc-capacity-hint" aria-errormessage="mc-storage-error"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
-              <label class="mc-field" for="mc-fs-capacity" title="WCache 池容量大于 0 时可配置 LocalFS">LocalFS 总容量<span class="mc-with-unit"><input id="mc-fs-capacity" name="fsCapacity" type="text" data-quantity="capacity" value="100" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="LocalFS 文件系统总容量（GiB）" aria-describedby="mc-capacity-hint" aria-errormessage="mc-storage-error"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
+              <label class="mc-field" for="mc-wc-capacity" title="填 0 关闭 UBSIO">WCache 池容量<span class="mc-with-unit"><input id="mc-wc-capacity" name="wcCapacity" type="text" data-quantity="capacity" value="50" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="UBSIO WCache 内存池容量（GiB）" aria-errormessage="mc-storage-error"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
+              <label class="mc-field" for="mc-fs-capacity" title="WCache 池容量大于 0 时可配置 LocalFS">LocalFS 总容量<span class="mc-with-unit"><input id="mc-fs-capacity" name="fsCapacity" type="text" data-quantity="capacity" value="100" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="LocalFS 文件系统总容量（GiB）" aria-errormessage="mc-storage-error"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
           </div>
         </div>
         <p id="mc-storage-error" class="mc-error" role="alert" hidden></p>
       </section>
       <section id="mc-advanced" class="mc-form-section" aria-labelledby="mc-advanced-heading">
-        <header class="mc-section-title"><h2 id="mc-advanced-heading">模型与并行参数</h2></header>
+        <h2 id="mc-advanced-heading">模型与并行参数</h2>
         <div class="mc-param-row" role="group" aria-label="并行策略">
           <h3 class="mc-row-title">并行策略</h3>
           <div class="mc-row-values mc-topology-fields">
@@ -87,10 +87,14 @@
               <label class="mc-field" for="mc-ssm">循环状态精度<select id="mc-ssm" name="ssm"></select></label>
           </div>
         </div>
-        <div class="mc-param-row">
-          <label class="mc-row-title" for="mc-sequence-length">序列长度</label>
-          <div class="mc-sequence-input"><span class="mc-with-unit"><input id="mc-sequence-length" name="sequence" type="text" data-quantity="sequence" value="32768" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="序列长度（token）" aria-describedby="mc-sequence-hint" aria-errormessage="mc-errors"><span class="mc-unit" aria-hidden="true">token</span></span><small id="mc-sequence-hint">32K = 32768 token，回车换算</small></div>
+        <div class="mc-param-row" role="group" aria-labelledby="mc-sequence-label">
+          <h3 class="mc-row-title" id="mc-sequence-label">序列</h3>
+          <div class="mc-row-values mc-sequence-input">
+            <label class="mc-field" for="mc-sequence-length">长度<span class="mc-with-unit"><input id="mc-sequence-length" name="sequence" type="text" data-quantity="sequence" value="32768" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="序列长度（token）" aria-errormessage="mc-errors"><span class="mc-unit" aria-hidden="true">token</span></span></label>
+            <label class="mc-field" for="mc-sequence-number" title="按等长且前缀独立的序列估算全部落盘所需容量">个数<span class="mc-with-unit"><input id="mc-sequence-number" name="sequenceCount" type="number" value="1" min="1" step="1" inputmode="numeric" required aria-label="序列个数（条）" aria-errormessage="mc-sequence-count-error"><span class="mc-unit" aria-hidden="true">条</span></span></label>
+          </div>
         </div>
+        <p id="mc-sequence-count-error" class="mc-error" role="alert" hidden></p>
         <div class="mc-param-row">
           <label class="mc-row-title" for="mc-speculative">投机推理</label>
           <label class="mc-toggle" for="mc-speculative">
@@ -105,51 +109,97 @@
   </section>
   <section id="mc-overview" class="mc-console-result" aria-label="内存预算与 KV Cache 容量">
     <div class="mc-console-totals">
-      <div><h2 id="mc-total-heading">元数据预算开销</h2><output id="mc-budget-total" aria-labelledby="mc-total-heading">—</output></div>
-      <div><h2 id="mc-host-heading">内存预算开销</h2><output id="mc-host-ram" aria-labelledby="mc-host-heading">—</output></div>
+      <div class="mc-overview-kpi">
+        <h2 id="mc-host-heading">内存预算开销</h2>
+        <output id="mc-host-ram" aria-labelledby="mc-host-heading">—</output>
+        <p id="mc-host-pools" class="mc-kpi-caption">—</p>
+      </div>
+      <div class="mc-overview-kpi">
+        <h2 id="mc-total-heading">元数据预算开销</h2>
+        <output id="mc-budget-total" aria-labelledby="mc-total-heading">—</output>
+        <p id="mc-metadata-ratio" class="mc-kpi-caption">占总内存 —</p>
+      </div>
     </div>
     <section class="mc-kv-summary" aria-labelledby="mc-kv-heading">
-      <table class="mc-kv-budget" aria-label="每个物理 Key 和单序列的 KV Cache 容量">
-        <colgroup><col class="mc-kv-metric"><col class="mc-kv-key"><col class="mc-kv-count"><col></colgroup>
-        <thead>
-          <tr>
-            <th scope="col"><span id="mc-kv-heading" role="heading" aria-level="3">KV Cache</span></th>
-            <th scope="col" id="mc-key-overview-heading" title="每个物理 Key 对应的缓存大小">key大小</th>
-            <th scope="col" id="mc-sequence-count-heading"><span>key数量</span><wbr><span>/单序列</span></th>
-            <th scope="col" id="mc-sequence-heading"><span>占用总量</span><wbr><span>/单序列</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row" id="mc-key-value-label">KV Value</th>
-            <td><output id="mc-key-value" aria-label="每个物理 Key 的 KV Value 大小">—</output></td>
-            <td><output id="mc-sequence-keys" for="mc-sequence-length" aria-label="单序列 KV Value 的物理 Key 数量">—</output></td>
-            <td><output id="mc-sequence-value" for="mc-sequence-length" aria-label="单序列 KV Value 总量">—</output></td>
-          </tr>
-          <tr>
-            <th scope="row" id="mc-key-size-label">DRAM 池分配<small>4 KiB 对齐</small></th>
-            <td><output id="mc-key-size" aria-label="每个物理 Key 的 DRAM 池分配（4 KiB 对齐）">—</output></td>
-            <td><output id="mc-sequence-allocation-keys" for="mc-sequence-length" aria-label="单序列 DRAM 池分配的物理 Key 数量">—</output></td>
-            <td><output id="mc-sequence-allocation" for="mc-sequence-length" aria-label="单序列 MemCache DRAM 池预算">—</output></td>
-          </tr>
-        </tbody>
-      </table>
-      <button id="mc-group-trigger" class="mc-stage-action" type="button" aria-haspopup="dialog" popovertarget="mc-group-detail">查看各 stage 与缓存组</button>
+      <div class="mc-kv-header">
+        <h3 id="mc-kv-heading">KV Cache</h3>
+        <p class="mc-kv-caption">单序列 <span id="mc-kv-keys">—</span> Key · <span id="mc-kv-sequence-count">—</span> 条序列</p>
+      </div>
+      <div class="mc-kv-flow">
+        <div class="mc-kv-stage">
+          <span class="mc-kv-stage-label" id="mc-key-overview-heading">单 Key</span>
+          <output id="mc-key-value" aria-labelledby="mc-key-overview-heading">—</output>
+        </div>
+        <div class="mc-kv-stage">
+          <span class="mc-kv-stage-label" id="mc-sequence-heading">单序列</span>
+          <output id="mc-sequence-value" for="mc-sequence-length" aria-labelledby="mc-sequence-heading">—</output>
+        </div>
+        <div class="mc-kv-stage">
+          <span class="mc-kv-stage-label" id="mc-all-sequences-heading">总序列</span>
+          <output id="mc-all-sequences-value" for="mc-sequence-length mc-sequence-number" aria-labelledby="mc-all-sequences-heading">—</output>
+        </div>
+      </div>
+      <div hidden>
+        <output id="mc-sequence-keys" for="mc-sequence-length">—</output>
+        <span id="mc-overview-sequence-count">—</span>
+        <output id="mc-key-size">—</output>
+        <output id="mc-sequence-allocation" for="mc-sequence-length">—</output>
+        <output id="mc-sequence-allocation-keys" for="mc-sequence-length">—</output>
+        <output id="mc-all-sequences-allocation" for="mc-sequence-length mc-sequence-number">—</output>
+      </div>
     </section>
-    <div class="mc-service-split" aria-labelledby="mc-share-heading">
+    <section class="mc-service-split" aria-labelledby="mc-share-heading">
       <h3 id="mc-share-heading">元数据内存构成</h3>
+      <div class="mc-composition">
+        <figure class="mc-donut">
+          <svg viewBox="0 0 120 120" fill="none" stroke-width="14" aria-hidden="true" focusable="false">
+            <circle cx="60" cy="60" r="44" stroke="#e9f0f6"/>
+            <g transform="rotate(-90 60 60)">
+              <circle id="mc-arc-meta" class="mc-donut-arc mc-service-meta" cx="60" cy="60" r="44" pathLength="100" stroke-dasharray="0 100"/>
+              <circle id="mc-arc-local" class="mc-donut-arc mc-service-local" cx="60" cy="60" r="44" pathLength="100" stroke-dasharray="0 100"/>
+              <circle id="mc-arc-ubsio" class="mc-donut-arc mc-service-ubsio" cx="60" cy="60" r="44" pathLength="100" stroke-dasharray="0 100" data-fs-only/>
+            </g>
+          </svg>
+          <figcaption class="mc-donut-center">
+            <output id="mc-donut-total" aria-labelledby="mc-donut-label">—</output>
+            <span id="mc-donut-label">总元数据</span>
+          </figcaption>
+        </figure>
+        <dl class="mc-console-breakdown">
+          <div class="mc-service-meta">
+            <dt>MetaService</dt>
+            <dd><output id="mc-total-meta" aria-label="MetaService 元数据">—</output><span id="mc-percent-meta" class="mc-share-percent">—</span></dd>
+            <dd class="mc-share-track" aria-hidden="true"><i id="mc-share-meta"></i></dd>
+          </div>
+          <div class="mc-service-local">
+            <dt>LocalService</dt>
+            <dd><output id="mc-total-local" aria-label="LocalService 元数据">—</output><span id="mc-percent-local" class="mc-share-percent">—</span></dd>
+            <dd class="mc-share-track" aria-hidden="true"><i id="mc-share-local"></i></dd>
+          </div>
+          <div class="mc-service-ubsio" data-fs-only>
+            <dt title="LocalFS 文件索引">UBSIO</dt>
+            <dd><output id="mc-total-ubsio" aria-label="UBSIO LocalFS 文件索引">—</output><span id="mc-percent-ubsio" class="mc-share-percent">—</span></dd>
+            <dd class="mc-share-track" aria-hidden="true"><i id="mc-share-ubsio"></i></dd>
+          </div>
+        </dl>
+      </div>
       <p id="mc-summary-notice" hidden></p>
-      <div class="mc-share-bar" aria-hidden="true"><i class="mc-meta-color" id="mc-share-meta"></i><i class="mc-local-color" id="mc-share-local"></i><i class="mc-fs-color" id="mc-share-ubsio" data-ubsio-only></i></div>
-      <dl class="mc-console-breakdown">
-            <div><dt><i class="mc-meta-color"></i>MetaService</dt><dd><output id="mc-total-meta">—</output></dd></div>
-            <div><dt><i class="mc-local-color"></i>LocalService</dt><dd><output id="mc-total-local">—</output></dd></div>
-            <div data-ubsio-only><dt><i class="mc-fs-color"></i>UBSIO</dt><dd><output id="mc-total-ubsio">—</output></dd></div>
-          </dl>
-    </div>
-    <div class="mc-console-usage">
-      <div><span id="mc-usage-label">高水位 DRAM 池占用</span><output id="mc-console-usage" aria-labelledby="mc-usage-label">—</output></div>
-      <div class="mc-console-key-count"><span>去重物理 Key</span><output id="mc-unique-keys">—</output></div>
-    </div>
+    </section>
+    <section class="mc-utilization" aria-labelledby="mc-utilization-heading">
+      <h3 id="mc-utilization-heading">存储池高水位</h3>
+      <dl class="mc-utilization-list">
+        <div class="mc-utilization-row mc-service-meta">
+          <dt id="mc-utilization-dram-label">DRAM 池</dt>
+          <dd class="mc-utilization-value"><output id="mc-utilization-dram" aria-labelledby="mc-utilization-dram-label" title="高水位 Blob 容量 / 池容量">—</output></dd>
+          <dd class="mc-utilization-track" aria-hidden="true"><i id="mc-utilization-dram-fill"></i></dd>
+        </div>
+        <div class="mc-utilization-row mc-service-ubsio" data-fs-only>
+          <dt id="mc-utilization-fs-label">LocalFS</dt>
+          <dd class="mc-utilization-value"><output id="mc-utilization-fs" aria-labelledby="mc-utilization-fs-label" title="高水位 Blob 容量 / 文件系统总容量">—</output></dd>
+          <dd class="mc-utilization-track" aria-hidden="true"><i id="mc-utilization-fs-fill"></i></dd>
+        </div>
+      </dl>
+    </section>
   </section>
 </div>
 <section id="mc-group-detail" class="mc-popover mc-group-popover" popover="auto" role="dialog" aria-labelledby="mc-group-heading">
@@ -168,19 +218,19 @@
         </section>
 <p id="mc-announce" class="mc-sr" aria-live="polite" aria-atomic="true"></p>
 <section id="mc-capacity" class="mc-sheet mc-capacity" aria-labelledby="mc-capacity-heading">
-    <div class="mc-cap-head"><h2 id="mc-capacity-heading">缓存容量</h2><p>预计去重后可驻留 <output id="mc-unique-bytes">—</output> 的 KV Blob</p></div>
+    <div class="mc-cap-head">
+      <h2 id="mc-capacity-heading">缓存容量</h2>
+      <button id="mc-group-trigger" class="mc-stage-action" type="button" aria-haspopup="dialog" popovertarget="mc-group-detail">查看各 Stage 与缓存组</button>
+    </div>
     <div class="mc-table-wrap"><table class="mc-results">
-      <caption class="mc-sr">各存储层的配置容量、预算水位和当前驻留 KV</caption>
-      <thead><tr><th scope="col">存储层</th><th scope="col">介质</th><th scope="col">配置容量</th><th scope="col">淘汰高水位</th><th scope="col">当前物理 Key</th><th scope="col">当前 KV Blob</th></tr></thead>
+      <caption class="mc-sr">各存储层在高水位和池满时的缓存容量</caption>
+      <thead><tr><th scope="col">存储层</th><th scope="col">介质</th><th scope="col">配置容量</th><th scope="col">淘汰高水位</th><th scope="col">高水位物理 Key</th><th scope="col" title="DRAM 按配置容量，LocalFS 按单 slot 逻辑配额和磁盘可用容量估算">池满物理 Key</th><th scope="col">高水位 KV Blob</th></tr></thead>
       <tbody>
-        <tr><th scope="rowgroup">MemCache</th><th scope="row">DRAM</th><td><output id="mc-cap-dram-configured">—</output></td><td><output id="mc-cap-dram-water">—</output></td><td><output id="mc-cap-dram-keys">—</output></td><td><output id="mc-cap-dram-blob">—</output></td></tr>
+        <tr><th scope="rowgroup">MemCache</th><th scope="row">DRAM</th><td><output id="mc-cap-dram-configured">—</output></td><td><output id="mc-cap-dram-water">—</output></td><td><output id="mc-cap-dram-keys">—</output></td><td><output id="mc-cap-dram-full-keys">—</output></td><td><output id="mc-cap-dram-blob">—</output></td></tr>
       </tbody>
-      <tbody data-ubsio-only>
-        <tr><th id="mc-ubsio-cap-group" scope="rowgroup" rowspan="2">UBSIO</th><th scope="row">WCache</th><td><output id="mc-cap-wc-configured">—</output></td><td><output id="mc-cap-wc-water">—</output></td><td><output id="mc-cap-wc-keys">—</output></td><td><output id="mc-cap-wc-blob">—</output></td></tr>
-        <tr data-fs-only><th scope="row">LocalFS</th><td><output id="mc-cap-fs-configured">—</output></td><td><output id="mc-cap-fs-water">—</output></td><td><output id="mc-cap-fs-keys">—</output></td><td><output id="mc-cap-fs-blob">—</output></td></tr>
+      <tbody data-fs-only>
+        <tr><th scope="rowgroup">UBSIO</th><th scope="row">LocalFS</th><td><output id="mc-cap-fs-configured">—</output></td><td><output id="mc-cap-fs-water">—</output></td><td><output id="mc-cap-fs-keys">—</output></td><td><output id="mc-cap-fs-full-keys">—</output></td><td><output id="mc-cap-fs-blob">—</output></td></tr>
       </tbody></table></div>
-    <p class="mc-secondary">配置的内存池合计 <output id="mc-configured-ram">—</output>。磁盘和内核热缓存分别计量。同规格的热 Key 按 DRAM 与后端的最大重合量去重。</p>
-  <div class="mc-key-strip" id="mc-common-line"><span>DRAM 与 UBSIO 共有 <output id="mc-budget-common">—</output> Key</span></div>
   </section>
 <section id="mc-details" class="mc-detail-list" aria-labelledby="mc-detail-heading">
     <h2 id="mc-detail-heading">容量与元数据明细</h2>
@@ -242,7 +292,7 @@
 <p id="mc-fs-limits" class="mc-secondary"></p>
     <div class="mc-table-wrap">
       <table class="mc-results mc-fs-table">
-        <caption class="mc-sr">LocalFS 高水位、配额上限和当前单序列的落盘开销</caption>
+        <caption class="mc-sr">LocalFS 高水位、配额上限和当前序列的落盘开销</caption>
         <thead><tr><th scope="col">落盘场景</th><th scope="col">物理 Key</th><th scope="col">逻辑文件大小</th><th scope="col">文件数据块</th><th scope="col">两级目录估算</th><th scope="col">LocalFS 索引内存</th></tr></thead>
         <tbody id="mc-fs-rows"></tbody>
       </table>
