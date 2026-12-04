@@ -231,10 +231,7 @@ body {margin:0}
 #mc-app .mc-identity {display:flex;align-items:center;gap:10px;min-width:0}
 #mc-app .mc-identity h1 {display:flex;align-items:baseline;gap:8px;min-width:0;font-size:clamp(18px,2.1vw,28px);font-weight:680;line-height:1.2;overflow-wrap:anywhere}
 #mc-app .mc-title-divider {align-self:center;color:var(--desk-muted);font-size:.85em;font-weight:400}
-#mc-app .mc-brand-mark {display:grid;flex:none;gap:2px;align-content:center;width:20px;height:24px}
-#mc-app .mc-brand-mark i {height:4px;border-radius:1px;background:#325c7e}
-#mc-app .mc-brand-mark i:nth-child(2) {width:15px;background:#437e85}
-#mc-app .mc-brand-mark i:nth-child(3) {width:11px;background:#77a8b3}
+#mc-app .mc-brand-mark {display:block;flex:none;width:30px;height:30px}
 #mc-app .mc-github-repository {display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--desk-edge);border-radius:6px;background:#fff;color:#1f2328}
 #mc-app .mc-github-repository:hover {background:var(--desk-wash)}
 #mc-app .mc-console {display:grid;grid-template-columns:minmax(0,1fr) clamp(380px,37%,510px);gap:12px;align-items:stretch}
