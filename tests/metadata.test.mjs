@@ -26,7 +26,7 @@ function writeCache(layout = wcacheLayout) {
   return createWCacheBudget(compileOwnership(layout, ubsAbi), distributeStorageKeys);
 }
 function landing(budget, dram, disk) {
-  return budget.landing([{length: 156, dramKeys: [0, dram, 0]}], [disk]);
+  return budget.landing([{length: 156, dramKeys: dram}], [disk]);
 }
 const files = [{length: 156, value: 4096, sequenceKeys: 1}];
 
@@ -44,6 +44,28 @@ test("单副本、共有和后端独驻使用同一组类型", () => {
   assert.equal(landing(budget, 1, 3).extraMeta, 176 + 2 * 620);
   assert.equal(formatCost(meta.scenario("dram"), true), "560 + 2×S + H");
   assert.equal(formatCost(local.scenario("dram"), true), "128 + S");
+});
+
+test("落盘分项按文件规格和驻留状态汇总，保留大容量的整字节", () => {
+  const {budget} = memory();
+  const dramKeys = 2 ** 45 + 1;
+  const backendKeys = 2 ** 46 + 5;
+  const shapes = [{length: 156, dramKeys}, {length: 172, dramKeys: 3}];
+  const {common, extraMeta, extraLocal, shared, backendOnly} = budget.landing(shapes, [backendKeys, 11], {breakdown: true});
+  const exclusive = backendKeys - dramKeys;
+  assert.equal(common, dramKeys + 3);
+  assert.deepEqual(shared.counts, [dramKeys, 3]);
+  assert.deepEqual(backendOnly.counts, [exclusive, 8]);
+  assert.deepEqual(shared.costs, [
+    {rates: [176], bytes: BigInt(dramKeys + 3) * 176n},
+    {rates: [48], bytes: BigInt(dramKeys + 3) * 48n}
+  ]);
+  assert.deepEqual(backendOnly.costs, [
+    {rates: [620, 636], bytes: BigInt(exclusive) * 620n + 8n * 636n},
+    {rates: [368, 384], bytes: BigInt(exclusive) * 368n + 8n * 384n}
+  ]);
+  assert.equal(extraMeta, shared.costs[0].bytes + backendOnly.costs[0].bytes);
+  assert.equal(extraLocal, shared.costs[1].bytes + backendOnly.costs[1].bytes);
 });
 
 test("改 MmcMemBlob 的 sizeof，同步影响三个场景及公式", () => {

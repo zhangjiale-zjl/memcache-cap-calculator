@@ -223,26 +223,24 @@ function showKeySample(){
   const g=activeGroups[+part("key-sample-group").value]||activeGroups[0], v=g?.variants[0];
   output("key-sample",v?.key||"—");output("key-sample-size",v?"字符串 "+v.length+" B · 单份堆块 "+v.storage+" B":"—");
 }
-function storageShapes(groups, dramScenarios, hasLocalFs) {
+function storageShapes(groups, dramHigh, hasLocalFs) {
   const files = new Map();
   for (const [i, group] of groups.entries()) {
     if (group.count === 0) continue;
     const value = group.region;
     const variantCount = group.variants.length;
-    const dramCounts = dramScenarios.map(scenario => scenario ? scenario.nums[i] : 0);
+    const dramCount = dramHigh?.nums[i] ?? 0;
     group.variants.forEach((variant, rank) => {
       const length = variant.length;
       const shape = value + "/" + length;
       let file = files.get(shape);
       if (!file) {
         const sizes = hasLocalFs ? localFs.file(value, length) : {value, length};
-        file = {...sizes, sequenceKeys: 0, dramKeys: [0, 0, 0]};
+        file = {...sizes, sequenceKeys: 0, dramKeys: 0};
         files.set(shape, file);
       }
       file.sequenceKeys += group.blocks;
-      dramCounts.forEach((count, scenario) => {
-        file.dramKeys[scenario] += Math.floor(count / variantCount) + Number(rank < count % variantCount);
-      });
+      file.dramKeys += Math.floor(dramCount / variantCount) + Number(rank < dramCount % variantCount);
     });
   }
   return Array.from(files.values());
@@ -270,18 +268,60 @@ function showLocalFsRows(results) {
   }
 }
 
-function showProjectedIndexes(indexBytes) {
-  root.querySelectorAll("[data-fs-projected]").forEach((cell, i) => {
-    const bytes = indexBytes[i];
-    cell.textContent = mem(bytes);
-    cell.title = bytes == null ? "" : fmt(bytes) + " B";
-  });
+function budgetBytes(id, bytes, prefix = "") {
+  output(id, prefix + mem(bytes));
+  part(id).title = bytes == null ? "" : fmt(bytes) + " B";
 }
 
-function budgetBytes(id, bytes) {
-  const element = part(id);
-  element.value = mem(bytes);
-  element.title = bytes == null ? "" : fmt(bytes) + " B";
+function renderKeyBytesEquation(id, keys, rates, bytes) {
+  const equation = part(id);
+  const rate = document.createElement("span");
+  rate.textContent = keySizeLabel(rates) + "/Key";
+  const exactRate = rangeLabel(rates, fmt).replace(" – ", "–") + " B/Key";
+  rate.title = [exactRate, equation.dataset.costBasis].filter(Boolean).join("\n");
+  equation.replaceChildren(fmt(keys) + " Key × ", rate, " = " + mem(bytes));
+  equation.title = fmt(bytes) + " B";
+}
+
+function renderLocalFsIncrements(files, disk, subtotal, enabled) {
+  part("fs-increments").hidden = !disk;
+  part("fs-increment-subtotal").hidden = !disk;
+  part("fs-increment-note").hidden = Boolean(disk);
+  output("fs-increment-note", enabled ? "当前参数下暂无落盘增量计算。" : "开启 LocalFS 后显示当前落盘增量计算。");
+  if (!disk) return;
+
+  const {fixedIndex} = localFs;
+  for (const [prefix, group] of [["shared", disk.shared], ["backend", disk.backendOnly]]) {
+    for (const [i, service] of ["meta", "local"].entries()) {
+      const {rates, bytes} = group.costs[i];
+      renderKeyBytesEquation("equation-" + prefix + "-" + service, group.keys, rates, bytes);
+    }
+    const indexRates = files.filter((_, i) => !group.keys || group.counts[i]).map(file => file.index);
+    const indexBytes = BigInt(localFs.indexBytes(files, group.counts)) - fixedIndex;
+    renderKeyBytesEquation("equation-" + prefix + "-index", group.keys, indexRates, indexBytes);
+  }
+  part("fs-increment-fixed-row").hidden = fixedIndex === 0n;
+  budgetBytes("fs-increment-fixed", fixedIndex);
+  for (const [name, bytes] of Object.entries({meta: disk.extraMeta, local: disk.extraLocal, index: disk.index, total: subtotal})) {
+    budgetBytes("fs-increment-" + name, bytes);
+  }
+}
+
+function showLocalFsCapacity(total, {files, logicalLimit, diskBytes, notice}) {
+  part("fs-capacity-breakdown").hidden = !total;
+  part("fs-capacity-note").hidden = Boolean(total);
+  part("fs-capacity-mixed-note").hidden = !total || files.length < 2;
+  output("fs-capacity-note", total ? "" : notice);
+  if (!total) return;
+
+  for (const name of ["logical", "blocks"]) {
+    const sizes = files.filter((_, i) => !total.keys || total.counts[i]).map(file => file[name]);
+    renderKeyBytesEquation("fs-capacity-" + name, total.keys, sizes, total[name]);
+  }
+  budgetBytes("fs-capacity-logical-limit", logicalLimit, "逻辑高水位上限 ");
+  budgetBytes("fs-capacity-directory", total.directory);
+  budgetBytes("fs-capacity-total", BigInt(total.blocks) + BigInt(total.directory));
+  budgetBytes("fs-capacity-disk-limit", diskBytes, "文件系统总容量 ");
 }
 
 function renderBudget(dram, files, disk, wc, settings, message = "") {
@@ -293,7 +333,7 @@ function renderBudget(dram, files, disk, wc, settings, message = "") {
   if (ready) {
     const counts = files.map((file, i) => {
       const back = (disk?.counts[i] ?? 0) + (wc?.selected.counts[i] ?? 0);
-      const distinct = Math.max(file.dramKeys[1], back);
+      const distinct = Math.max(file.dramKeys, back);
       uniqueBytes += BigInt(distinct) * BigInt(file.value);
       uniqueKeys += distinct;
       return back;
@@ -311,7 +351,9 @@ function renderBudget(dram, files, disk, wc, settings, message = "") {
   budgetBytes("dram-subtotal",dram ? BigInt(dram.meta) + BigInt(dram.local) : null);
   budgetBytes("disk-meta",landed ? disk.extraMeta : null);
   budgetBytes("disk-local",landed ? disk.extraLocal : null);
-  budgetBytes("disk-subtotal",landed ? BigInt(disk.extraMeta) + BigInt(disk.extraLocal) + fsIndex : null);
+  const landingSubtotal = landed ? BigInt(disk.extraMeta) + BigInt(disk.extraLocal) + fsIndex : null;
+  budgetBytes("disk-subtotal", landingSubtotal);
+  renderLocalFsIncrements(files, landed ? disk : null, landingSubtotal, hasFs);
   output("budget-common",lower ? fmt(lower.common) : "—");
   for(const [id,bytes] of [["share-meta",meta],["share-local",local],["share-ubsio",ubsio]]){
     part(id).style.width = total>0n ? Number(bytes)/Number(total)*100+"%" : "0%";
@@ -322,7 +364,7 @@ function renderBudget(dram, files, disk, wc, settings, message = "") {
   const pools=ram!==null && wcBytes!==null ? ram+wcBytes : null;
   budgetBytes("unique-bytes",ready ? uniqueBytes : null);output("unique-keys",ready ? fmt(uniqueKeys) : "—");
   budgetBytes("configured-ram",pools);budgetBytes("host-ram",ready ? pools + total - BigInt(wc?.metadataInPool ?? 0) : null);
-  const dBlob=dram ? files.reduce((n,f)=>n+BigInt(f.dramKeys[1])*BigInt(f.value),0n) : null;
+  const dBlob=dram ? files.reduce((n,f)=>n+BigInt(f.dramKeys)*BigInt(f.value),0n) : null;
   const fBlob=disk ? files.reduce((n,f,i)=>n+BigInt(disk.counts[i])*BigInt(f.value),0n) : null;
   const table=[
     ["dram",ram,dram ? percentOf(ram, fields.high.valueAsNumber) : null,dram?.keys,dBlob],
@@ -338,8 +380,9 @@ function renderBudget(dram, files, disk, wc, settings, message = "") {
 }
 
 function clearLocalFs(reason) {
-  showProjectedIndexes([]);
-  for (const id of ["fs-keys", "fs-index", "fs-unit"]) output(id, "—");
+  for (const id of ["fs-keys", "fs-unit"]) output(id, "—");
+  budgetBytes("fs-index", null);
+  showLocalFsCapacity(null, {notice: reason || "LocalFS 未启用。WCache 和 LocalFS 容量均须大于 0。"});
   output("fs-limits", "");
   output("fs-file-note", reason);
   part("fs-error").hidden = true;
@@ -367,7 +410,7 @@ function readStorageSettings() {
   output("storage-error", message);
   part("storage-error").hidden = !message;
   if (part("localfs").hidden === fs.enabled) {
-    root.querySelectorAll("[data-fs-only], [data-fs-projected]").forEach(el => el.hidden = !fs.enabled);
+    root.querySelectorAll("[data-fs-only]").forEach(el => el.hidden = !fs.enabled);
     if (!fs.enabled) clearLocalFs("");
   }
   root.querySelectorAll("[data-ubsio-only]").forEach(el => el.hidden = !wc.enabled);
@@ -376,35 +419,48 @@ function readStorageSettings() {
   return {fs,wc,message};
 }
 
-function renderLocalFs(files, dramScenarios, diskBytes) {
+function renderLocalFs(files, diskBytes) {
   const err = part("fs-error");
   err.hidden = true;
   try {
     const results = {sequence: localFs.totals(files, files.map(file => file.sequenceKeys))};
-    const indexBytes = dramScenarios.map((scenario, i) =>
-      scenario ? localFs.indexBytes(files, files.map(file => file.dramKeys[i])) : null);
-    showProjectedIndexes(indexBytes);
     const body = part("fs-files");
+    const headers = Array.from(body.parentElement.tHead.rows[0].cells, cell => cell.textContent);
     body.replaceChildren();
     for (const file of files) {
-      tableRow(body, [file.sequenceKeys, file.value, file.length, file.footer, file.logical, file.blocks, file.index].map(fmt));
+      const row = body.insertRow();
+      const sizes = [file.value, file.footer, file.logical, file.blocks];
+      sizes.forEach((bytes, i) => {
+        const cell = row.insertCell();
+        cell.textContent = mem(bytes);
+        cell.dataset.label = headers[i];
+        cell.title = fmt(bytes) + " B";
+      });
     }
     output("fs-unit", files.length ? rangeLabel(files.map(f => f.index), fmt) + " B/Key" : "—");
-    output("fs-file-note", files.length
-      ? "每文件追加 " + rangeLabel(files.map(f => f.footer), fmt) + " B 文件尾。文件逻辑大小按 UBSIO 容量指标计，数据块按每个文件分别对齐。"
-      : "当前序列尚无可落盘的完整物理 Key。");
+    const noFiles = "当前序列尚无可落盘的完整物理 Key。";
+    let fileNote = "";
+    if (files.length === 0) {
+      fileNote = noFiles;
+    } else if (files.length > 1) {
+      fileNote = "当前配置共有 " + fmt(files.length) + " 种单 Key 文件规格（按 Blob 与 Key 长度去重）。";
+    }
+    output("fs-file-note", fileNote);
     if (diskBytes !== null) {
       const {quota, high} = localFs.limits(diskBytes);
       results.high = localFs.capacity(files, high, diskBytes);
       results.quota = localFs.capacity(files, quota, diskBytes);
       output("fs-limits", "文件系统总容量 " + mem(diskBytes) + " · 单 slot 逻辑配额 " + mem(quota) + " · 逻辑高水位 " + mem(high));
+      showLocalFsCapacity(results.high, {files, logicalLimit: high, diskBytes, notice: noFiles});
     } else {
-      output("fs-limits", "请在参数区填写有效的文件系统容量。");
+      const notice = "请在参数区填写有效的文件系统容量。";
+      output("fs-limits", notice);
+      showLocalFsCapacity(null, {notice});
     }
     output("fs-keys", results.high ? fmt(results.high.keys) : "—");
-    output("fs-index", results.high ? mem(results.high.index) : "—");
+    budgetBytes("fs-index", results.high?.index ?? null);
     showLocalFsRows(results);
-    return results.high ? {...results.high, ...memCache.landing(files, results.high.counts)} : null;
+    return results.high ? {...results.high, ...memCache.landing(files, results.high.counts, {breakdown: true})} : null;
   } catch (error) {
     clearLocalFs(error.message);
     err.hidden = false;
@@ -414,8 +470,8 @@ function renderLocalFs(files, dramScenarios, diskBytes) {
   }
 }
 
-function renderStorage(groups, scenarios, settings, dramIssue) {
-  const files = storageShapes(groups, scenarios, settings.fs.enabled);
+function renderStorage(groups, dramHigh, settings, dramIssue) {
+  const files = storageShapes(groups, dramHigh, settings.fs.enabled);
   let backendIssue = "";
   if (settings.wc.enabled) {
     if (files.some(f=>!Number.isSafeInteger(f.value)||f.value<1||f.value>0xffffffff)) backendIssue="本组 Blob 超出 UBSIO 支持的 1～4,294,967,295 B。";
@@ -424,14 +480,14 @@ function renderStorage(groups, scenarios, settings, dramIssue) {
   let wc = null, disk = null;
   if (settings.fs.enabled) {
     if (backendIssue) clearLocalFs(backendIssue);
-    else disk = renderLocalFs(files, scenarios, settings.fs.bytes);
+    else disk = renderLocalFs(files, settings.fs.bytes);
   }
   if (settings.wc.enabled && !backendIssue && files.length) {
     wc = wcache.estimate(files, settings.wc.bytes, settings.fs.enabled, disk?.keys ?? 0);
   }
   const fsIssue = settings.fs.enabled && !part("fs-error").hidden ? part("fs-error").textContent : "";
   const issue = backendIssue || fsIssue;
-  renderBudget(scenarios[1],files,disk,wc,settings,dramIssue || settings.message || issue);
+  renderBudget(dramHigh,files,disk,wc,settings,dramIssue || settings.message || issue);
   return issue;
 }
 
@@ -440,7 +496,7 @@ function clearPool(reason, settings){
   renderBudget(null, [], null, null, settings, reason);
   if (!part("localfs").hidden) clearLocalFs(reason);
   for (const id of ["key-value","key-size","sequence-value","sequence-allocation"]) budgetBytes(id,null);
-  activeGroups=[];for(const id of ["top-keys","top-meta","top-local","meta","local","key-length","basis-example","sequence-keys","sequence-allocation-keys"])output(id,"—");
+  activeGroups=[];for(const id of ["top-keys","top-meta","top-local","meta","local","key-length","dram-high-keys","basis-example","sequence-keys","sequence-allocation-keys"])output(id,"—");
   output("chunk-keys","");
   root.querySelectorAll("[data-scenario] td").forEach(td=>td.textContent="—");
   part("groups").replaceChildren();part("group-empty").hidden=false;output("group-empty",reason);
@@ -498,7 +554,7 @@ function render(){
     values(keySelect,groups.map((_,i)=>i),which,i=>"PP"+groups[i].stage+" · 组"+groups[i].id+" "+groups[i].label);
     part("key-sample-choice").hidden=groups.length<2;showKeySample();
     output("meta",rangeLabel(samples.map(v=>v.meta),fmt));output("local",rangeLabel(samples.map(v=>v.local),fmt));
-    output("key-length","Key 长度 "+rangeLabel(samples.map(v=>v.length),fmt)+" B");
+    output("key-length",rangeLabel(samples.map(v=>v.length),fmt)+" B");
     output("basis-example","Meta "+part("meta").value+" B/Key · Local "+part("local").value+" B/Key，哈希桶按 "+metaCosts.scenario("dram").allowance+" B/Key。");
     for (const [id, bytes] of [["key-value", "net"], ["key-size", "alloc"]]) {
       const sizes = groups.map(group => group[bytes]);
@@ -512,14 +568,16 @@ function render(){
     budgetBytes("sequence-value",groups.reduce((s,g)=>s+g.count*g.net,0));
     budgetBytes("sequence-allocation",groups.reduce((s,g)=>s+g.count*g.alloc,0));
     const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,percentOf(dram.bytes,w))) : [null,null,null];
-    const storageIssue = renderStorage(groups, scenarios, settings, dramValid ? "" : err.textContent);
+    const v = scenarios[1];
+    const storageIssue = renderStorage(groups, v, settings, dramValid ? "" : err.textContent);
     ["low","high","full"].forEach((name,i)=>{
       const v=scenarios[i];const data=v?[fmt(v.keys),scenarioMem(v.used,GiB),scenarioMem(v.meta),scenarioMem(v.local)]:["—","—","—","—"];
-      root.querySelectorAll('[data-scenario="'+name+'"] td:not([data-fs-projected])').forEach((c,j)=>c.textContent=data[j]);
+      root.querySelectorAll('[data-scenario="'+name+'"] td').forEach((c,j)=>c.textContent=data[j]);
     });
-    const v=scenarios[1];
     budgetBytes("console-usage", v?.used ?? null);
-    output("top-keys",v?fmt(v.keys):"—");output("top-meta",v?scenarioMem(v.meta):"—");output("top-local",v?scenarioMem(v.local):"—");
+    const highKeys = v ? fmt(v.keys) : "—";
+    output("top-keys",highKeys);output("dram-high-keys",highKeys);
+    output("top-meta",v?scenarioMem(v.meta):"—");output("top-local",v?scenarioMem(v.local):"—");
     const noBlocks = dramValid && !v ? "参考序列还没有可写入的完整块。" : "";
     const notice = storageIssue || noBlocks;
     part("summary-notice").hidden = !notice;
@@ -559,17 +617,58 @@ form.addEventListener("focusout", event => {
 });
 form.addEventListener("submit",event=>event.preventDefault());
 part("key-sample-group").addEventListener("change",showKeySample);
+
+const formulaTabs = [...part("formulas").querySelectorAll('[role="tab"]')];
+const formulaPanels = formulaTabs.map(tab => document.getElementById(tab.getAttribute("aria-controls")));
+
+function selectFormulaTab(activeIndex) {
+  formulaTabs.forEach((tab, index) => {
+    const active = index === activeIndex;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    formulaPanels[index].hidden = !active;
+  });
+}
+
+formulaTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectFormulaTab(index));
+  tab.addEventListener("keydown", event => {
+    const count = formulaTabs.length;
+    let next;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + count - 1) % count; break;
+      case "ArrowRight": next = (index + 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectFormulaTab(next);
+    formulaTabs[next].focus();
+  });
+});
+
 function revealSection(hash) {
   const target = document.getElementById(hash.slice(1));
-  if (!target || target.closest("[hidden]")) return;
-  for (let node = target; node && node !== root; node = node.parentElement) {
+  if (!target) return;
+  const panel = target.closest("#mc-formulas .mc-formula-panel");
+  if (panel) selectFormulaTab(formulaPanels.indexOf(panel));
+  const visibleTarget = target.closest("[hidden]") ? panel : target;
+  if (!visibleTarget) return;
+  for (let node = visibleTarget; node && node !== root; node = node.parentElement) {
     if (node.tagName === "DETAILS") node.open = true;
   }
-  return target;
+  return visibleTarget;
 }
 root.addEventListener("click", event => {
   const link = event.target.closest("a[href^='#mc-']");
-  if (link && !event.ctrlKey && !event.metaKey) revealSection(link.hash);
+  if (!link || event.defaultPrevented || link.target || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const target = revealSection(link.hash);
+  if (!target?.closest("#mc-formulas")) return;
+  event.preventDefault();
+  if (location.hash !== link.hash) history.pushState(history.state, "", link.hash);
+  target.focus({preventScroll: true});
+  target.scrollIntoView();
 });
 function openLinkedSection() {
   if (location.hash.startsWith("#mc-")) revealSection(location.hash)?.scrollIntoView();

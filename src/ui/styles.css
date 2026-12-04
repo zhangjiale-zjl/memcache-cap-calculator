@@ -55,7 +55,7 @@ body { margin: 0; }
 #mc-app input[type=number]::-webkit-inner-spin-button {appearance:none}
 #mc-app input[aria-invalid=true] {border-color:#a33832}
 #mc-app .mc-error {color:#a6342e;font-size:13px;margin-top:7px}
-#mc-app .mc-secondary, #mc-app .mc-detail-intro, #mc-app .mc-disk-terms {font-size:13px;color:var(--mute)}
+#mc-app .mc-secondary, #mc-app .mc-detail-intro {font-size:13px;color:var(--mute)}
 
 #mc-app summary {cursor:pointer}
 #mc-app .mc-detail>summary {display:flex;align-items:center;gap:12px;list-style:none;color:var(--ink)}
@@ -65,7 +65,6 @@ body { margin: 0; }
 #mc-app details[open]>summary>.mc-chevron {transform:rotate(225deg);margin-bottom:-4px}
 /* Each column shares the heading and three control rows. Conditional notes get their own track. */
 
-#mc-app .mc-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 #mc-app .mc-parallel {grid-template-columns:repeat(3,minmax(0,1fr))}
 
 #mc-app .mc-detail-list {display:grid;gap:8px;margin-top:20px}
@@ -78,20 +77,25 @@ body { margin: 0; }
 #mc-app .mc-detail>summary>output {margin-left:auto;font-size:clamp(14px,2vw,19px);color:#244865;font-weight:620;white-space:nowrap}
 #mc-app .mc-detail>summary>.mc-chevron {margin-left:8px}
 #mc-app .mc-detail-body {display:grid;grid-template-columns:minmax(0,1fr);gap:13px;border-top:1px solid var(--line);padding:18px clamp(16px,2.2vw,26px) 22px}
-#mc-app #mc-formulas {margin-top:10px}
-#mc-app #mc-formulas>summary {justify-content:space-between}
-#mc-app .mc-detail-intro, #mc-app .mc-meta-footer, #mc-app .mc-key-sample-head  {display:flex;align-items:baseline;justify-content:space-between;gap:5px 12px;flex-wrap:wrap}
+#mc-app .mc-detail-intro, #mc-app .mc-key-sample-head {display:flex;align-items:baseline;justify-content:space-between;gap:5px 12px;flex-wrap:wrap}
 #mc-app .mc-stats, #mc-app .mc-increment {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 #mc-app .mc-stat, #mc-app .mc-increment>div {display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:2px;min-width:0}
 #mc-app .mc-stat, #mc-app .mc-increment>div {background:var(--shade);padding:10px 13px;border-radius:6px}
 #mc-app .mc-stat span, #mc-app .mc-increment dt {font-size:12px;color:var(--mute)}
 #mc-app .mc-stat output, #mc-app .mc-increment output {display:block;color:var(--ink);font-size:clamp(16px,2.2vw,22px);font-weight:650;overflow-wrap:anywhere}
-#mc-app .mc-input-group {display:grid;grid-template-columns:1fr;gap:6px;padding:0;border:0;min-width:0}
-#mc-app .mc-input-group legend {padding:0;margin:0 0 4px;font-weight:650}
-#mc-app .mc-input-group .mc-row {gap:8px 18px}
-#mc-app .mc-meta-stat {grid-row:span 2;grid-template-rows:subgrid;row-gap:2px}
-#mc-app .mc-meta-stat output {font-size:14px;color:var(--ink)}
-#mc-app .mc-meta-unit {font-size:12px;font-weight:450}
+#mc-app .mc-key-metrics {display:grid;gap:7px;min-width:0}
+#mc-app .mc-key-metrics h3 {color:var(--ink)}
+#mc-app .mc-highlight-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#mc-app .mc-highlight-metrics>div {
+  display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:3px;min-width:0;
+  padding:8px clamp(7px,1.3vw,12px);border:1px solid #c4dcdf;border-radius:6px;background:#e8f5f4;
+}
+#mc-app .mc-highlight-metrics dt {color:#305b62;font-size:12px;font-weight:620}
+#mc-app .mc-highlight-metrics dd {font-size:15px;font-weight:650;overflow-wrap:anywhere}
+#mc-app .mc-metric-unit {font-size:12px;font-weight:450}
+@media (min-width:701px) {
+  #mc-app .mc-highlight-metrics-dram {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 
 #mc-app .mc-meter {font-size:12px;color:var(--mute)}
 #mc-app .mc-water-labels, #mc-app .mc-meter-axis {display:flex;justify-content:space-between;gap:12px}
@@ -106,22 +110,11 @@ body { margin: 0; }
 #mc-app :is(.mc-results,.mc-data) td {font-family:var(--data);font-variant-numeric:tabular-nums;white-space:nowrap}
 #mc-app :is(.mc-fs-table,.mc-results) tbody th {white-space:nowrap}
 #mc-app .mc-results [data-scenario=high], #mc-app .mc-fs-table tbody tr:first-child {background:#eff6fa}
-#mc-app .mc-disclosure {min-width:0}
-#mc-app .mc-disclosure>summary {color:var(--blue);font-size:13px;font-weight:630}
-#mc-app .mc-basis-body {min-width:0;display:grid;gap:9px;margin-top:9px}
-#mc-app .mc-basis-body code {overflow-wrap:anywhere}
 #mc-app .mc-basis-fields, #mc-app .mc-group-component {display:block;font-weight:normal}
-#mc-app .mc-basis-table :is(th,td):last-child {width:10em}
-#mc-app .mc-basis-table :is(th,td) {vertical-align:top}
-#mc-app .mc-basis-table td {font-family:var(--data)}
 #mc-app .mc-key-sample {display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:7px}
 #mc-app .mc-key-sample>code, #mc-app .mc-basis-equations {display:grid;gap:6px;padding:9px 11px;background:var(--shade);border-radius:5px;font-size:13px}
 #mc-app .mc-key-sample-choice {display:grid;grid-template-columns:auto minmax(0,1fr);max-width:100%;min-width:0;align-items:center;gap:6px}
 #mc-app .mc-key-sample-choice select {width:auto;max-width:100%}
-#mc-app .mc-formula>div, #mc-app .mc-basis-terms>div {display:grid;grid-template-columns:minmax(108px,.6fr) minmax(0,3fr);gap:7px 12px;padding:6px 0;border-bottom:1px solid var(--line)}
-#mc-app .mc-basis-terms>div {grid-template-columns:2em minmax(0,1fr)}
-#mc-app .mc-formula dt {font-size:13px;font-weight:620}
-#mc-app .mc-formula code {overflow-wrap:anywhere;font-size:12px}
 #mc-app .mc-source-links {display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px}
 #mc-app .mc-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #mc-app .mc-popover-trigger {
@@ -216,8 +209,8 @@ body { margin: 0; }
   #mc-app .mc-detail>summary {gap:6px;padding:13px 12px}
   #mc-app .mc-increment, #mc-app .mc-stats {gap:5px}
   #mc-app .mc-stat, #mc-app .mc-increment>div {padding:7px}
-  #mc-app .mc-basis-table :is(td,th):last-child {width:6em}
-  #mc-app .mc-formula>div {grid-template-columns:minmax(0,1fr)}
+  #mc-app #mc-dram-detail .mc-results {font-size:12px}
+  #mc-app #mc-dram-detail .mc-results :is(th,td) {padding-inline:5px}
 }
 @media (max-width:370px) {
   #mc-app {padding-inline:11px}
@@ -303,7 +296,6 @@ body {margin:0}
 #mc-app .mc-group-head h2 {margin:0;font-size:17px}
 #mc-app .mc-group-close {border:1px solid var(--desk-edge);border-radius:4px;color:var(--desk-accent);background:#fff;padding:5px 10px}
 #mc-app .mc-detail-area {margin:12px 0}
-#mc-app .mc-detail-area > .mc-input-group {margin:12px 0;padding:10px}
 #mc-app .mc-capacity .mc-key-strip {padding:8px 0 12px;gap:6px 14px;background:transparent;border-top:1px solid var(--desk-edge);color:var(--desk-muted);font-size:12px}
 #mc-app .mc-capacity .mc-key-strip output {color:var(--desk-accent)}
 @media(max-width:1060px) {
@@ -519,7 +511,6 @@ body {margin:0}
 @media(max-width:340px) {
   #mc-app .mc-identity h1 {gap:3px;font-size:clamp(12px,4.3vw,13px)}
 }
-#mc-app .mc-dram-groups {margin-block:6px}
 #mc-app .mc-console-result .mc-console-usage {margin-top:0}
 @media(min-width:881px) {
   #mc-app .mc-console-result .mc-console-usage {margin-top:auto}
@@ -579,3 +570,114 @@ body {margin:0}
   #mc-app .mc-kv-budget output {font-size:12px}
 }
 
+/* Formula and source reference */
+#mc-app #mc-formulas {margin-top:10px}
+#mc-app #mc-formulas > summary > h2 {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  width:100%; font-size:16px; font-weight:670;
+}
+#mc-formulas[open] > summary .mc-chevron {transform:rotate(225deg); margin-bottom:-4px}
+#mc-app #mc-formulas > .mc-detail-body {gap:16px; padding-top:14px}
+#mc-formulas .mc-formula-tabs {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+  padding:4px; border:1px solid var(--line); border-radius:9px; background:var(--shade);
+}
+#mc-formulas .mc-formula-tabs button {
+  min-width:0; min-height:44px; padding:7px 6px;
+  border:1px solid transparent; border-radius:6px; background:transparent;
+  color:var(--mute); font:650 14px/1.35 var(--text); cursor:pointer;
+}
+#mc-formulas .mc-formula-tabs button:hover {background:var(--mc-wash); color:var(--ink)}
+#mc-formulas .mc-formula-tabs [aria-selected="true"] {
+  border-color:#a9c4d8; background:var(--paper); color:var(--deep);
+  box-shadow:inset 0 -3px var(--blue);
+}
+#mc-formulas .mc-formula-panel,
+#mc-formulas .mc-formula-section,
+#mc-formulas .mc-formula-card {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0;
+}
+#mc-formulas .mc-formula-panel {gap:18px}
+#mc-formulas .mc-formula-panel:focus-visible {outline:2px solid #658db4; outline-offset:5px}
+#mc-formulas .mc-formula-panel [id] {scroll-margin-top:18px}
+#mc-app #mc-formulas :is(h3,h4) {font-size:14px; line-height:1.4; font-weight:650}
+#mc-formulas .mc-formula-divider {border-top:1px solid var(--line); padding-top:16px}
+#mc-formulas .mc-formula-card {
+  justify-items:start; padding:14px; background:#f8fbfd;
+  border:1px solid var(--line); border-radius:8px;
+}
+#mc-formulas .mc-formula-card > * {min-width:0; max-width:100%}
+#mc-formulas [data-model-layout] {max-width:46rem}
+#mc-app #mc-formulas :is(.mc-secondary,.mc-basis-terms) {max-width:78ch; overflow-wrap:anywhere}
+#mc-formulas :is(code,.mc-basis-table th) {overflow-wrap:anywhere}
+#mc-app #mc-formulas .mc-formula > div,
+#mc-app #mc-formulas .mc-basis-terms > div {
+  display:grid; gap:4px 16px; padding:8px 0; border-bottom:1px solid var(--line);
+}
+#mc-formulas .mc-formula > div {grid-template-columns:minmax(140px,13.5em) minmax(0,1fr)}
+#mc-formulas .mc-basis-terms > div {grid-template-columns:2em minmax(0,1fr)}
+#mc-formulas .mc-formula :is(dt,dd code) {font-size:13px; line-height:1.55}
+#mc-formulas .mc-formula dt {font-weight:650}
+#mc-formulas .mc-formula dd {min-width:0}
+#mc-formulas .mc-service-tables {
+  display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:16px;
+}
+#mc-formulas .mc-basis-table {table-layout:fixed}
+#mc-formulas .mc-basis-table :is(th,td) {vertical-align:top}
+#mc-formulas .mc-basis-table :is(th,td):last-child {text-align:right; width:12.5em}
+#mc-formulas .mc-basis-table thead th:last-child {white-space:nowrap}
+#mc-formulas .mc-basis-table td {
+  font-family:var(--data); font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+#mc-app #mc-formulas .mc-source-links {align-items:baseline; gap:6px 8px}
+#mc-app #mc-formulas .mc-source-links :is(a, .mc-source-pill) {
+  display:inline-block; max-width:100%; padding:3px 8px; overflow-wrap:anywhere;
+  border:1px solid var(--mc-line); border-radius:999px; background:var(--mc-wash);
+  color:var(--mc-teal); text-decoration:none; line-height:1.4;
+}
+#mc-app #mc-formulas .mc-source-links a:hover {
+  border-color:var(--mc-teal); text-decoration:underline;
+}
+#mc-formulas .mc-fs-file-specs .mc-data {table-layout:fixed}
+#mc-formulas #mc-fs-file-note:empty {display:none}
+#mc-app #mc-formulas .mc-fs-file-specs :is(th,td) {
+  overflow-wrap:anywhere; white-space:normal; text-align:left;
+}
+#mc-formulas .mc-fs-increments {table-layout:fixed}
+#mc-app #mc-formulas .mc-fs-increments :is(th,td) {vertical-align:top; overflow-wrap:anywhere}
+#mc-formulas .mc-fs-increments th:first-child {width:8em}
+#mc-formulas .mc-fs-increments tfoot {background:var(--shade); font-weight:650}
+#mc-formulas .mc-fs-increments.mc-fs-capacity-breakdown th:first-child {width:28%}
+#mc-formulas .mc-fs-capacity-breakdown small {display:block; margin-top:3px; font-weight:400}
+@media (min-width:1024px) {
+  #mc-formulas .mc-service-tables {grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px}
+}
+@media (max-width:700px) {
+  #mc-app #mc-formulas .mc-fs-increments :is(th,td) {padding-inline:6px}
+  #mc-formulas .mc-fs-increments th:first-child {width:5em}
+  #mc-formulas .mc-fs-increments.mc-fs-capacity-breakdown th:first-child {width:36%}
+  #mc-formulas .mc-fs-capacity-breakdown tfoot th span {display:block}
+  #mc-formulas .mc-fs-file-specs .mc-data {display:block}
+  #mc-formulas .mc-fs-file-specs thead {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  #mc-formulas .mc-fs-file-specs tbody {display:grid; gap:8px}
+  #mc-formulas .mc-fs-file-specs tbody tr {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+    border:1px solid var(--line); border-radius:8px;
+  }
+  #mc-app #mc-formulas .mc-fs-file-specs td {
+    display:block; padding:6px 10px; border-bottom:0; text-align:left;
+  }
+  #mc-formulas .mc-fs-file-specs tbody td::before {
+    content:attr(data-label) / "";
+    display:block; color:var(--mute); font:600 12px/1.4 var(--text);
+  }
+}
+@media (max-width:600px) {
+  #mc-app #mc-formulas > .mc-detail-body {padding:12px 12px 16px}
+  #mc-formulas .mc-formula-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mc-formulas .mc-formula > div {grid-template-columns:minmax(0,1fr)}
+  #mc-formulas .mc-basis-table :is(th,td):last-child {width:10.5em}
+  #mc-app #mc-formulas .mc-basis-table :is(td,th) {padding-inline:6px}
+}

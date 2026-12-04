@@ -192,31 +192,29 @@
         <div class="mc-stat"><span>MetaService 元数据</span><output id="mc-top-meta" aria-label="高水位 MetaService 元数据">—</output></div>
         <div class="mc-stat"><span>LocalService 元数据</span><output id="mc-top-local" aria-label="高水位 LocalService 元数据">—</output></div>
       </div>
-<fieldset class="mc-input-group">
-          <legend>MemCache 单 Key 元数据</legend>
-          <div class="mc-row">
-            <label class="mc-field mc-meta-stat" for="mc-meta">MetaService
-              <span><output id="mc-meta" for="mc-model mc-tp mc-pp mc-pcp mc-dcp mc-kvpp" aria-describedby="mc-key-length">—</output> <span class="mc-meta-unit">B/Key</span></span>
-            </label>
-            <label class="mc-field mc-meta-stat" for="mc-local">LocalService
-              <span><output id="mc-local" for="mc-model mc-tp mc-pp mc-pcp mc-dcp mc-kvpp" aria-describedby="mc-key-length">—</output> <span class="mc-meta-unit">B/Key</span></span>
-            </label>
+        <section class="mc-key-metrics" aria-labelledby="mc-key-metrics-heading">
+          <div class="mc-detail-intro">
+            <h3 id="mc-key-metrics-heading">MemCache 单 Key 元数据</h3>
+            <a href="#mc-meta-basis">结构公式 ↓</a>
           </div>
-          <div class="mc-meta-footer mc-secondary"><span id="mc-key-length"></span><a href="#mc-meta-basis">结构公式 ↓</a></div>
-        </fieldset>
+          <dl class="mc-highlight-metrics mc-highlight-metrics-dram">
+            <div><dt id="mc-key-meta-label">MetaService</dt><dd><output id="mc-meta" aria-labelledby="mc-key-meta-label" aria-describedby="mc-key-meta-unit">—</output> <span id="mc-key-meta-unit" class="mc-metric-unit">B/Key</span></dd></div>
+            <div><dt id="mc-key-local-label">LocalService</dt><dd><output id="mc-local" aria-labelledby="mc-key-local-label" aria-describedby="mc-key-local-unit">—</output> <span id="mc-key-local-unit" class="mc-metric-unit">B/Key</span></dd></div>
+            <div><dt id="mc-key-length-label">Key 长度</dt><dd><output id="mc-key-length" aria-labelledby="mc-key-length-label">—</output></dd></div>
+            <div><dt id="mc-dram-high-keys-label">高水位 Key 数</dt><dd><output id="mc-dram-high-keys" aria-labelledby="mc-dram-high-keys-label">—</output></dd></div>
+          </dl>
+        </section>
 <div class="mc-table-wrap">
         <table class="mc-results">
-          <caption class="mc-sr">三档 DRAM 容量<span data-fs-only>与同批 Key 落盘后的文件索引预算</span></caption>
-          <thead><tr><th scope="col">场景</th><th scope="col">物理 Key</th><th scope="col">KV 池占用</th><th scope="col">MetaService</th><th scope="col">LocalService</th><th scope="col" data-fs-only>同批落盘的 LocalFS 索引</th></tr></thead>
+          <caption class="mc-sr">三档 DRAM 容量与元数据</caption>
+          <thead><tr><th scope="col">场景</th><th scope="col">物理 Key</th><th scope="col">KV 池占用</th><th scope="col">MetaService</th><th scope="col">LocalService</th></tr></thead>
           <tbody>
-            <tr data-scenario="low"><th scope="row">低水位</th><td>—</td><td>—</td><td>—</td><td>—</td><td data-fs-projected>—</td></tr>
-            <tr data-scenario="high"><th scope="row">高水位</th><td>—</td><td>—</td><td>—</td><td>—</td><td data-fs-projected>—</td></tr>
-            <tr data-scenario="full"><th scope="row">理论池满</th><td>—</td><td>—</td><td>—</td><td>—</td><td data-fs-projected>—</td></tr>
+            <tr data-scenario="low"><th scope="row">低水位</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr data-scenario="high"><th scope="row">高水位</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr data-scenario="full"><th scope="row">理论池满</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="mc-secondary mc-scale-note">MetaService 和 LocalService 按单副本 DRAM 计。<span data-fs-only>最后一列估算同批 Key 各落盘一份时的 UBSIO 文件索引，独立磁盘预算见<a href="#mc-localfs"> LocalFS 容量</a>。</span></p>
-        <div class="mc-dram-groups"><button class="mc-popover-trigger" type="button" popovertarget="mc-group-detail">查看各 stage 与缓存组</button></div>
       <figure class="mc-meter" aria-label="DRAM 水位">
         <figcaption class="mc-water-labels"><span id="mc-low-label">低水位 80%</span><span id="mc-high-label" class="mc-high-label">高水位 90%</span></figcaption>
         <div class="mc-track" aria-hidden="true"><div class="mc-fill-high" id="mc-high-fill" style="width:90%"></div><div class="mc-fill-low" id="mc-low-fill" style="width:80%"></div><span id="mc-low-tick" class="mc-tick" style="left:80%"></span><span id="mc-high-tick" class="mc-tick mc-tick-high" style="left:90%"></span></div>
@@ -234,7 +232,13 @@
           <div><dt>UBSIO 文件索引</dt><dd><output id="mc-fs-index">—</output></dd></div>
         </dl>
         <p id="mc-fs-error" class="mc-error" role="alert" hidden></p>
-        <p class="mc-disk-terms">高水位落盘 <output id="mc-fs-keys">—</output> 个 Key，每个文件索引约 <output id="mc-fs-unit">—</output>。</p>
+        <section class="mc-key-metrics" aria-labelledby="mc-fs-key-metrics-heading">
+          <h3 id="mc-fs-key-metrics-heading">UBS IO LocalFS 单 Key 元数据</h3>
+          <dl class="mc-highlight-metrics">
+            <div><dt id="mc-fs-keys-label">高水位落盘 Key 数</dt><dd><output id="mc-fs-keys" aria-labelledby="mc-fs-keys-label">—</output></dd></div>
+            <div><dt id="mc-fs-unit-label">单文件索引内存</dt><dd><output id="mc-fs-unit" aria-labelledby="mc-fs-unit-label">—</output></dd></div>
+          </dl>
+        </section>
 <p id="mc-fs-limits" class="mc-secondary"></p>
     <div class="mc-table-wrap">
       <table class="mc-results mc-fs-table">
@@ -243,85 +247,80 @@
         <tbody id="mc-fs-rows"></tbody>
       </table>
     </div>
-    <p id="mc-fs-file-note" class="mc-secondary"></p>
-    <details id="mc-fs-basis" class="mc-disclosure">
-      <summary>逐 Key 文件大小与计算依据</summary>
-      <div class="mc-basis-body">
-        <div class="mc-table-wrap">
-          <table class="mc-data">
-            <caption class="mc-sr">当前参考序列按 Blob 长度和 Key 长度合并同规格文件，每项以字节计</caption>
-            <thead><tr><th scope="col">单序列 Key 数</th><th scope="col">下刷 Blob（B）</th><th scope="col">原始 Key（B）</th><th scope="col">文件尾（B）</th><th scope="col">逻辑文件（B）</th><th scope="col">文件数据块（B）</th><th scope="col">索引（B/Key）</th></tr></thead>
-            <tbody id="mc-fs-files"></tbody>
-          </table>
-        </div>
-        <dl class="mc-formula">
-          <div><dt>文件计量</dt><dd><code id="mc-fs-file-formula"></code></dd></div>
-          <div><dt>常驻索引</dt><dd><code id="mc-fs-index-formula"></code></dd></div>
-          <div><dt>单 slot 逻辑额度</dt><dd><code id="mc-fs-quota-formula"></code></dd></div>
-        </dl>
-        <p class="mc-secondary">L 是原始 Key 的 UTF-8 字节数，V 是 MemCache 提交给 UBSIO 的 Blob 长度。GVA 合并 DCP 分片时，V 包含 Blob 内的分片填充。各组分别加入文件尾、按文件对齐，再按当前序列的 Key 比例分配整数文件。</p>
-        <p id="mc-fs-abi-note" class="mc-secondary"></p>
-        <p id="mc-fs-fixed-note" class="mc-secondary" hidden></p>
-        <p id="mc-fs-observation" class="mc-secondary"></p>
-        <p class="mc-secondary">逻辑额度和物理数据块共同限定落盘容量。两级目录按均匀哈希前缀估算，每个已占用目录计一个文件系统块。空目录、目录扩展、预留块和日志会影响可用容量。</p>
-        <p class="mc-secondary">总览按 LocalFS 高水位的文件数估算索引内存。文件数据块和目录计入磁盘空间，内核 dentry、inode 按热集另计。</p>
-        <h3>落盘后的 MemCache 增量</h3>
-        <p class="mc-secondary">按同一 LocalService 成功下刷、DRAM 写租约已释放、SSD Blob 尚未取得读租约估算。两层共有 Key 数按每种 Blob 长度与 Key 长度分别取较小驻留数。容量只能给出这项重合假设，实际交集由前缀重用和淘汰顺序决定。</p>
-        <div class="mc-basis-equations">
-          <code id="mc-equation-shared"></code>
-          <code id="mc-equation-backend-meta"></code>
-          <code id="mc-equation-backend-local"></code>
-        </div>
-        <p class="mc-secondary">共有 Key 按两层持有成本减去原有 DRAM 成本计费。仅后端驻留的 Key 按淘汰后的持有项和保留容量计费，冷启动重建、额外读租约及跨节点副本具有不同的生命周期。</p>
-        <div class="mc-source-links"><a target="_blank" rel="noopener noreferrer" data-memcache-source="src/memcache/csrc/meta_service/mmc_meta_manager.cpp#L1795">SSD Blob 登记 ↗</a><a target="_blank" rel="noopener noreferrer" data-memcache-source="src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L190">驻留索引与 LRU ↗</a><a target="_blank" rel="noopener noreferrer" data-memcache-source="src/memcache/csrc/local_service/mmc_local_service_default.cpp#L618">描述符增删 ↗</a></div>
-        <div class="mc-source-links"><a id="mc-fs-report" href="#mc-fs-observation" data-report-href="">LocalFS 索引实测记录</a></div>
-      </div>
-    </details>
       </div>
     </details>
   </section>
-<details id="mc-formulas" class="mc-detail"><summary><span class="mc-detail-label"><strong id="mc-formulas-heading">计算公式与依据</strong></span><i class="mc-chevron" aria-hidden="true"></i></summary>
-    <div class="mc-detail-body"><p class="mc-source-links"><a id="mc-config-source" target="_blank" rel="noopener noreferrer">所选权重配置 ↗</a><a id="mc-guide-source" target="_blank" rel="noopener noreferrer">官方典配 ↗</a><a id="mc-draft-source" target="_blank" rel="noopener noreferrer" hidden>配套草稿模型配置 ↗</a><a href="https://docs.vllm.ai/projects/ascend/en/latest/user_guide/support_matrix/supported_models.html" target="_blank" rel="noopener noreferrer">硬件支持矩阵 ↗</a></p>
-    <dl class="mc-formula">
-      <div><dt>KV Value / Key</dt><dd><code id="mc-value-formula">B × 本 stage 层数 × 每分片 KV 头数 × 128 × 2 × KV 元素字节数</code></dd></div>
-      <div><dt>分配 / Key</dt><dd><code>A = ⌈Value / 4096⌉ × 4096 B</code></dd></div>
-      <div><dt>单序列 KV Cache</dt><dd><code id="mc-sequence-formula">每组 Key 数 = 导出块或检查点数 × 物理分片数，按各 stage 求和。</code></dd></div>
-      <div><dt>容量与水位</dt><dd><code id="mc-count-formula">N = ⌊C × w / A⌋，KV 池占用 = N × A</code></dd></div>
-      <div><dt>Meta / Local 元数据</dt><dd><code>Meta = Σ(每个物理 Key 的 Meta B/Key)，Local = Σ(每个物理 Key 的 Local B/Key)</code></dd></div>
-    </dl>
-    <p class="mc-secondary">B 为缓存管理器确定的有效块长（token），各注册组的跨度见每 Key 字节明细。C 为配置的池容量，w 依次取低水位、高水位和 100%。高水位是淘汰触发门槛。多组按选定前缀的组别比例分配整数 Key，逐组对齐后累加。多组预算与加权均值换算可相差少量整 Key。</p>
-    <details id="mc-meta-basis" class="mc-disclosure">
-      <summary>单 Key 元数据结构</summary>
-      <div class="mc-basis-body">
-        <p class="mc-secondary">MemCache commit <a id="mc-metadata-commit" target="_blank" rel="noopener noreferrer"></a></p>
-        <p class="mc-secondary" id="mc-meta-profile"></p>
-        <figure class="mc-key-sample" aria-labelledby="mc-key-sample-heading">
-          <figcaption class="mc-inline mc-key-sample-head">
-            <strong id="mc-key-sample-heading">完整 Key 示例</strong>
-            <label id="mc-key-sample-choice" class="mc-key-sample-choice" for="mc-key-sample-group" hidden>分组<select id="mc-key-sample-group"></select></label>
-          </figcaption>
-          <code id="mc-key-sample"></code>
-          <p class="mc-secondary"><span id="mc-key-sample-size"></span>。末尾块哈希用 64 个 <code>0</code> 占位。</p>
-        </figure>
+<details id="mc-formulas" class="mc-detail">
+  <summary>
+    <h2 id="mc-formulas-heading">计算公式与依据<i class="mc-chevron" aria-hidden="true"></i></h2>
+  </summary>
+  <div class="mc-detail-body">
+    <div class="mc-formula-tabs" role="tablist" aria-labelledby="mc-formulas-heading">
+      <button type="button" id="mc-formula-tab-core" role="tab" aria-selected="true" aria-controls="mc-formula-core">核心公式</button>
+      <button type="button" id="mc-formula-tab-meta" role="tab" aria-selected="false" aria-controls="mc-meta-basis" tabindex="-1">MemCache 元数据</button>
+      <button type="button" id="mc-formula-tab-fs" role="tab" aria-selected="false" aria-controls="mc-formula-localfs" tabindex="-1">UBSIO LocalFS</button>
+      <button type="button" id="mc-formula-tab-layout" role="tab" aria-selected="false" aria-controls="mc-formula-layout" tabindex="-1">推算口径</button>
+    </div>
+    <section id="mc-formula-core" class="mc-formula-panel" role="tabpanel" aria-labelledby="mc-formula-tab-core" tabindex="0">
+      <p class="mc-source-links">
+        <a id="mc-config-source" target="_blank" rel="noopener noreferrer">所选权重配置 ↗</a>
+        <a id="mc-guide-source" target="_blank" rel="noopener noreferrer">官方典配 ↗</a>
+        <a id="mc-draft-source" target="_blank" rel="noopener noreferrer" hidden>配套草稿模型配置 ↗</a>
+        <a href="https://docs.vllm.ai/projects/ascend/en/latest/user_guide/support_matrix/supported_models.html" target="_blank" rel="noopener noreferrer">硬件支持矩阵 ↗</a>
+        <a id="mc-glm-dcp-source" hidden href="https://github.com/vllm-project/vllm-ascend/blob/main/vllm_ascend/attention/context_parallel/sfa_cp.py" target="_blank" rel="noopener noreferrer">GLM DCP Indexer 布局 ↗</a>
+        <a href="#mc-fs-observation">LocalFS 索引实测 ↓</a>
+      </p>
+      <dl class="mc-formula">
+        <div><dt>KV Value / Key</dt><dd><code id="mc-value-formula">B × 本 stage 层数 × 每分片 KV 头数 × 128 × 2 × KV 元素字节数</code></dd></div>
+        <div><dt>分配 / Key</dt><dd><code>A = ⌈Value / 4096⌉ × 4096 B</code></dd></div>
+        <div><dt>单序列 KV Cache</dt><dd><code id="mc-sequence-formula">每组 Key 数 = 导出块或检查点数 × 物理分片数，按各 stage 求和。</code></dd></div>
+        <div><dt>容量与水位</dt><dd><code id="mc-count-formula">N = ⌊C × w / A⌋，KV 池占用 = N × A</code></dd></div>
+        <div><dt>Meta / Local 元数据</dt><dd><code>Meta = Σ(每个物理 Key 的 Meta B/Key)，Local = Σ(每个物理 Key 的 Local B/Key)</code></dd></div>
+      </dl>
+      <p class="mc-secondary">B 为缓存管理器确定的有效块长（token），各注册组的跨度见每 Key 字节明细。C 为配置的池容量，w 依次取低水位、高水位和 100%。高水位是淘汰触发门槛。多组按选定前缀的组别比例分配整数 Key，逐组对齐后累加。多组预算与加权均值换算可相差少量整 Key。</p>
+    </section>
+    <section id="mc-meta-basis" class="mc-formula-panel" role="tabpanel" aria-labelledby="mc-formula-tab-meta" tabindex="0" hidden>
+      <div class="mc-formula-section">
+        <h3>单 Key 元数据结构</h3>
+        <p class="mc-secondary mc-source-links">MemCache commit <a id="mc-metadata-commit" target="_blank" rel="noopener noreferrer"></a></p>
+        <p id="mc-meta-profile" class="mc-secondary"></p>
+      </div>
+      <figure class="mc-key-sample" aria-labelledby="mc-key-sample-heading">
+        <figcaption class="mc-inline mc-key-sample-head">
+          <strong id="mc-key-sample-heading">完整 Key 示例</strong>
+          <label id="mc-key-sample-choice" class="mc-key-sample-choice" for="mc-key-sample-group" hidden>分组<select id="mc-key-sample-group"></select></label>
+        </figcaption>
+        <code id="mc-key-sample"></code>
+        <p class="mc-secondary"><span id="mc-key-sample-size"></span>。末尾块哈希用 64 个 <code>0</code> 占位。</p>
+      </figure>
+      <section class="mc-formula-section" aria-labelledby="mc-basis-terms-heading">
         <h3 id="mc-basis-terms-heading">公式符号</h3>
         <dl id="mc-basis-terms" class="mc-basis-terms mc-secondary" aria-labelledby="mc-basis-terms-heading">
           <div><dt><code>L</code></dt><dd>完整 <code>PoolKey</code> 的 UTF-8 字节数，随模型名、rank 和缓存组等字段变化。</dd></div>
           <div><dt><code>S</code></dt><dd id="mc-term-storage"></dd></div>
           <div><dt><code>H</code></dt><dd id="mc-term-buckets"></dd></div>
         </dl>
-        <h3>MetaService</h3>
-        <table class="mc-basis-table">
-          <caption class="mc-sr">MetaService 单 Key 结构、字段与堆块预算</caption>
-          <thead><tr><th scope="col">结构与字段</th><th scope="col">堆块预算（B/Key）</th></tr></thead>
-          <tbody id="mc-meta-structures"></tbody>
-        </table>
-        <h3>LocalService</h3>
-        <table class="mc-basis-table">
-          <caption class="mc-sr">LocalService 单 Key 结构、字段与堆块预算</caption>
-          <thead><tr><th scope="col">结构与字段</th><th scope="col">堆块预算（B/Key）</th></tr></thead>
-          <tbody id="mc-local-structures"></tbody>
-        </table>
-        <h3>单 Key 计算公式</h3>
+      </section>
+      <div class="mc-service-tables">
+        <section class="mc-formula-section">
+          <h3>MetaService</h3>
+          <table class="mc-basis-table">
+            <caption class="mc-sr">MetaService 单 Key 结构、字段与堆块预算</caption>
+            <thead><tr><th scope="col">结构与字段</th><th scope="col">堆块预算（B/Key）</th></tr></thead>
+            <tbody id="mc-meta-structures"></tbody>
+          </table>
+        </section>
+        <section class="mc-formula-section">
+          <h3>LocalService</h3>
+          <table class="mc-basis-table">
+            <caption class="mc-sr">LocalService 单 Key 结构、字段与堆块预算</caption>
+            <thead><tr><th scope="col">结构与字段</th><th scope="col">堆块预算（B/Key）</th></tr></thead>
+            <tbody id="mc-local-structures"></tbody>
+          </table>
+        </section>
+      </div>
+      <section class="mc-formula-section mc-formula-divider" aria-labelledby="mc-meta-equations-heading">
+        <h3 id="mc-meta-equations-heading">单 Key 计算公式</h3>
         <p class="mc-secondary">每项按独立分配的堆块和持有份数累加。S 表示一份 Key 字符区，H 表示当前场景的哈希桶摊销。</p>
         <div class="mc-basis-equations">
           <code id="mc-equation-string"></code>
@@ -335,19 +334,114 @@
           <a href="https://github.com/vllm-project/vllm-ascend/blob/main/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/metadata.py" target="_blank" rel="noopener noreferrer">PoolKey 源码 ↗</a>
           <a data-memcache-source="src/memcache/csrc/proto/mmc_msg_packer.h#L145" target="_blank" rel="noopener noreferrer"><code>RPC Key 反序列化</code> ↗</a>
         </div>
+      </section>
+    </section>
+    <section id="mc-formula-localfs" class="mc-formula-panel" role="tabpanel" aria-labelledby="mc-formula-tab-fs" tabindex="0" hidden>
+      <div class="mc-formula-section">
+        <h3>单 Key 索引结构</h3>
+        <p class="mc-secondary mc-source-links">UBSIO commit <span id="mc-fs-commit" class="mc-source-pill"></span></p>
+        <p id="mc-fs-abi-note" class="mc-secondary"></p>
       </div>
-    </details>
-    <details id="mc-estimated-basis" class="mc-disclosure" data-model-layout hidden>
-      <summary>当前组合的推算口径</summary>
-      <div class="mc-basis-body">
+      <section class="mc-formula-section" aria-labelledby="mc-fs-terms-heading">
+        <h3 id="mc-fs-terms-heading">公式符号</h3>
+        <dl class="mc-basis-terms mc-secondary">
+          <div><dt><code>L</code></dt><dd>原始 Key 的 UTF-8 字节数。</dd></div>
+          <div><dt><code>V</code></dt><dd>MemCache 提交给 UBSIO 的 Blob 长度（GVA 合并 DCP 分片时含分片填充）。</dd></div>
+          <div><dt><code>S</code></dt><dd id="mc-fs-term-storage"></dd></div>
+          <div><dt><code>H</code></dt><dd id="mc-fs-term-buckets"></dd></div>
+        </dl>
+      </section>
+      <section class="mc-formula-section mc-formula-divider" aria-labelledby="mc-fs-structure-heading">
+        <h3 id="mc-fs-structure-heading">LocalFS 常驻索引</h3>
+        <table class="mc-basis-table">
+          <caption class="mc-sr">LocalFS 单 Key 索引结构、字段与堆块预算</caption>
+          <thead><tr><th scope="col">结构与字段</th><th scope="col">堆块预算（B/Key）</th></tr></thead>
+          <tbody id="mc-fs-structures"></tbody>
+        </table>
+        <div class="mc-basis-equations"><code id="mc-fs-index-formula"></code></div>
+        <p id="mc-fs-fixed-note" class="mc-secondary" hidden></p>
+        <p id="mc-fs-observation" class="mc-secondary" tabindex="-1"></p>
+        <div class="mc-source-links"><a id="mc-fs-report" href="#mc-fs-observation" data-report-href="/workspace/note/projects/ubsio/UBSIO本地文件系统元数据开销调研.md">LocalFS 索引实测记录</a></div>
+      </section>
+      <section id="mc-fs-basis" class="mc-formula-section mc-formula-divider" aria-labelledby="mc-fs-basis-heading">
+        <h3 id="mc-fs-basis-heading">新增 Key 元数据大小</h3>
+        <p id="mc-fs-increment-note" class="mc-secondary">开启 LocalFS 后显示当前落盘增量计算。</p>
+        <table id="mc-fs-increments" class="mc-fs-increments" hidden>
+          <caption class="mc-sr">LocalFS 高水位的新增元数据</caption>
+          <thead><tr><th scope="col">Key 类型</th><th scope="col">MetaService 落盘新增</th><th scope="col">LocalService 落盘新增</th><th scope="col">LocalFS 文件索引</th></tr></thead>
+          <tbody>
+            <tr id="mc-equation-shared">
+              <th scope="row">共有 Key 新增</th>
+              <td><code id="mc-equation-shared-meta"></code></td>
+              <td><code id="mc-equation-shared-local"></code></td>
+              <td><code id="mc-equation-shared-index"></code></td>
+            </tr>
+            <tr>
+              <th scope="row">仅后端 Key</th>
+              <td><code id="mc-equation-backend-meta"></code></td>
+              <td><code id="mc-equation-backend-local"></code></td>
+              <td><code id="mc-equation-backend-index"></code></td>
+            </tr>
+            <tr id="mc-fs-increment-fixed-row" hidden>
+              <th scope="row">进程固定开销</th>
+              <td colspan="2"></td>
+              <td><code id="mc-fs-increment-fixed"></code></td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr><th scope="row">合计</th><td><output id="mc-fs-increment-meta"></output></td><td><output id="mc-fs-increment-local"></output></td><td><output id="mc-fs-increment-index"></output></td></tr>
+          </tfoot>
+        </table>
+        <p id="mc-fs-increment-subtotal" class="mc-secondary" hidden>落盘新增元数据总计 <output id="mc-fs-increment-total"></output></p>
+        <div class="mc-source-links">
+          <a href="#mc-meta-basis">查看 MemCache 元数据详细结构公式 →</a>
+          <a target="_blank" rel="noopener noreferrer" data-memcache-source="src/memcache/csrc/meta_service/mmc_meta_manager.cpp#L1795">SSD Blob 登记 ↗</a>
+          <a target="_blank" rel="noopener noreferrer" data-memcache-source="src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L190">驻留索引与 LRU ↗</a>
+          <a target="_blank" rel="noopener noreferrer" data-memcache-source="src/memcache/csrc/local_service/mmc_local_service_default.cpp#L618">描述符增删 ↗</a>
+        </div>
+      </section>
+      <section class="mc-formula-section mc-formula-divider" aria-labelledby="mc-fs-file-heading">
+        <h3 id="mc-fs-file-heading">新增 Key 磁盘占用</h3>
+        <div class="mc-fs-file-specs" data-fs-only>
+          <table class="mc-data" role="table">
+            <caption class="mc-sr">当前配置的单 Key 文件规格与磁盘块占用</caption>
+            <thead><tr><th scope="col">KV Blob（V）</th><th scope="col">文件尾（L + 11 B）</th><th scope="col">逻辑文件（V + 文件尾）</th><th scope="col">磁盘块占用（4 KiB 对齐）</th></tr></thead>
+            <tbody id="mc-fs-files" role="rowgroup"></tbody>
+          </table>
+        </div>
+        <p id="mc-fs-file-note" class="mc-secondary" data-fs-only></p>
+        <dl class="mc-formula" data-fs-only>
+          <div><dt>文件计量</dt><dd><code id="mc-fs-file-formula"></code></dd></div>
+          <div><dt>单 slot 逻辑额度</dt><dd><code id="mc-fs-quota-formula"></code></dd></div>
+        </dl>
+        <h4 id="mc-fs-capacity-breakdown-heading">当前容量下的磁盘占用计算</h4>
+        <p id="mc-fs-capacity-note" class="mc-secondary" hidden></p>
+        <table id="mc-fs-capacity-breakdown" class="mc-fs-increments mc-fs-capacity-breakdown" aria-labelledby="mc-fs-capacity-breakdown-heading" hidden>
+          <thead><tr><th scope="col">占用项目</th><th scope="col">LocalFS 高水位计算</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">逻辑文件占用</th><td><code id="mc-fs-capacity-logical"></code><small id="mc-fs-capacity-logical-limit" class="mc-secondary"></small></td></tr>
+            <tr><th scope="row">文件数据块占用</th><td><code id="mc-fs-capacity-blocks"></code></td></tr>
+            <tr><th scope="row">两级目录估算</th><td><code id="mc-fs-capacity-directory"></code></td></tr>
+          </tbody>
+          <tfoot>
+            <tr><th scope="row">磁盘占用合计<span>（数据块 + 目录）</span></th><td><output id="mc-fs-capacity-total"></output><small id="mc-fs-capacity-disk-limit" class="mc-secondary"></small></td></tr>
+          </tfoot>
+        </table>
+        <p id="mc-fs-capacity-mixed-note" class="mc-secondary" hidden>多种文件规格按各自的高水位 Key 数分别计算后求和。</p>
+        <p class="mc-secondary" data-fs-only>文件数据块和目录计入磁盘用量，内核 dentry 与 inode 缓存按热集另计。</p>
+      </section>
+    </section>
+    <section id="mc-formula-layout" class="mc-formula-panel" role="tabpanel" aria-labelledby="mc-formula-tab-layout" tabindex="0" hidden>
+      <section id="mc-estimated-basis" class="mc-formula-card" data-model-layout hidden
+          aria-labelledby="mc-estimated-basis-heading">
+        <h3 id="mc-estimated-basis-heading">当前组合的推算口径</h3>
         <p id="mc-estimated-description" class="mc-secondary"></p>
         <p class="mc-secondary">池容量按物理 Key 的对齐分配量估算。MetaService 和 LocalService 按 Key 字符串及常驻结构计算。单副本 DRAM 的 GVA Layerwise 按完整 Blob 计本地描述符，块内逐层传输共用该描述符。</p>
         <div class="mc-source-links"><a id="mc-estimated-source" target="_blank" rel="noopener noreferrer">当前模型布局源码或配置 ↗</a></div>
-      </div>
-    </details>
-    <details id="mc-glm53-basis" class="mc-disclosure" data-model-layout hidden>
-      <summary>GLM-5.3-Flash TP8 × PP1 适用范围</summary>
-      <div class="mc-basis-body">
+      </section>
+      <section id="mc-glm53-basis" class="mc-formula-card" data-model-layout hidden
+          aria-labelledby="mc-glm53-basis-heading">
+        <h3 id="mc-glm53-basis-heading">GLM-5.3-Flash TP8 × PP1 适用范围</h3>
         <p class="mc-secondary">按 TP8 · PP1 · DCP1 估算，<code>block_size</code> 为 640 token。MLA、压缩索引和 KDA 卷积状态为 BF16，KDA 循环状态为 FP32。以 32,768-token 请求的入池构成为依据，组 0、2、3、4 的 Key 比例为 357∶224∶224∶224。KDA 入池数量随请求长度及状态保存位置变化。</p>
         <div class="mc-basis-equations">
           <code>组 0 · MLA + 压缩索引 = 12 × [640 × 512 × 2 + (640 ÷ 4) × 128 × 2] = 8,355,840 B/Key</code>
@@ -356,11 +450,10 @@
         </div>
         <p class="mc-secondary">组 0 含 11 层主模型及 1 层 MTP 草稿层。组 1 注册 86,016 B 的 KPool 尾部环形状态，包含 4 个池化位置和 3 个投机位置。该负载下组 1 的入池 Key 数为 0。</p>
         <div class="mc-source-links"><a href="https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/models/GLM5.3-Flash.html#multi-node-colocated-deployment" target="_blank" rel="noopener noreferrer">vLLM Ascend 部署配置 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/cache_config.py#L342" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/kda.py#L119" target="_blank" rel="noopener noreferrer">KDA 状态布局源码 ↗</a></div>
-      </div>
-    </details>
-    <details id="mc-glm53-pp2-basis" class="mc-disclosure" data-model-layout hidden>
-      <summary>GLM-5.3-Flash TP4 × PP2 适用范围</summary>
-      <div class="mc-basis-body">
+      </section>
+      <section id="mc-glm53-pp2-basis" class="mc-formula-card" data-model-layout hidden
+          aria-labelledby="mc-glm53-pp2-basis-heading">
+        <h3 id="mc-glm53-pp2-basis-heading">GLM-5.3-Flash TP4 × PP2 适用范围</h3>
         <p class="mc-secondary">按 TP4 · PP2 · DCP1 估算，<code>block_size</code> 为 1,152 token。45 层主模型按 23 / 22 层分到两个 PP stage，PP Rank 1 另有 1 层 MTP 草稿。MLA 和压缩索引每个 stage 每块共用 1 个物理 Key。KDA 每个状态检查点按该 stage 的 4 个 TP 分片各写入 1 个 Key。</p>
         <div class="mc-basis-equations">
           <code>每层 MLA + 压缩索引 = 1,152 × 512 × 2 + (1,152 ÷ 4) × 128 × 2 = 1,253,376 B</code>
@@ -368,11 +461,10 @@
         </div>
         <p class="mc-secondary">按 32,768-token 负载的组别比例估算，每个 stage 的组 0、2、3、4 的 Key 数为 196∶84∶84∶84。组 1 的 KPool 尾部状态在两个 stage 分别注册 35,840 B 和 50,176 B，该负载下两组的入池 Key 数均为 0。末次共 896 个物理 Key，池占用 5.7307 GiB。</p>
         <div class="mc-source-links"><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/patch/platform/patch_mamba_config.py#L123-L142" target="_blank" rel="noopener noreferrer">块长对齐源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/cache_config.py#L342" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/kda.py#L119" target="_blank" rel="noopener noreferrer">KDA 状态布局源码 ↗</a></div>
-      </div>
-    </details>
-    <details id="mc-deepseek-basis" class="mc-disclosure" data-model-layout hidden>
-      <summary>DeepSeek-V4-Flash 配置适用范围</summary>
-      <div class="mc-basis-body">
+      </section>
+      <section id="mc-deepseek-basis" class="mc-formula-card" data-model-layout hidden
+          aria-labelledby="mc-deepseek-basis-heading">
+        <h3 id="mc-deepseek-basis-heading">DeepSeek-V4-Flash 配置适用范围</h3>
         <p class="mc-secondary">按 TP8 · PP1 · DCP1 · B128 的实测布局估算。主模型包含 43 层，另配 1 层 MTP 草稿。容量按 32,768-token 负载下六个缓存组的 Key 比例计算。</p>
         <div class="mc-basis-equations">
           <code>MTP 草稿层 · BF16 滑窗 = 128 × 1 × 512 × 2 = 131,072 B/Key（128 KiB）</code>
@@ -381,11 +473,10 @@
         </div>
         <p class="mc-secondary">MTP 草稿层与 21 个主模型滑窗层共用组 3 的物理 Key 和单个 DRAM Blob。实测样本中，组 3 的 39 个 Key 合计包含 4.875 MiB 的草稿层 KV。</p>
         <div class="mc-source-links"><a href="https://docs.vllm.ai/projects/ascend/en/main/tutorials/models/DeepSeek-V4-Flash.html" target="_blank" rel="noopener noreferrer">vLLM Ascend 部署配置 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/deepseek_v4/model.py#L113-L142" target="_blank" rel="noopener noreferrer">滑窗缓存规格 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/worker/model_runner_v1.py#L4399-L4416" target="_blank" rel="noopener noreferrer">主模型与草稿模型加载顺序 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/patch/platform/patch_kv_cache_utils.py#L349-L379" target="_blank" rel="noopener noreferrer">交错分组源码 ↗</a></div>
-      </div>
-    </details>
-    <details id="mc-deepseek41-basis" class="mc-disclosure" data-model-layout hidden>
-      <summary>DeepSeek-V4.1-Flash 配置适用范围</summary>
-      <div class="mc-basis-body">
+      </section>
+      <section id="mc-deepseek41-basis" class="mc-formula-card" data-model-layout hidden
+          aria-labelledby="mc-deepseek41-basis-heading">
+        <h3 id="mc-deepseek41-basis-heading">DeepSeek-V4.1-Flash 配置适用范围</h3>
         <p class="mc-secondary">按 TP8 · PP1 · DCP1 · B128 的布局估算。32,768-token 请求中，组 0 和组 2–12 的物理 Key 数相同，4 KiB 对齐后平均分配 489 KiB/Key。MLA 和滑窗使用 BF16，压缩索引使用 INT8，索引 scale 使用 FP16。</p>
         <div class="mc-basis-equations">
           <code>组 0 · 长程 MLA + 压缩索引 = (3 × 64 + 128) × (1,024 + 128 + 2) = 369,280 B/Key，分配 372,736 B/Key</code>
@@ -394,13 +485,10 @@
         </div>
         <p class="mc-secondary">组 1 的 FP32 C2 压缩器环形状态注册 393,216 B，计算为 3 × 32 × 1,024 × 4。该负载下组 1 的入池 Key 数为 0。</p>
         <div class="mc-source-links"><a href="https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/models/DeepSeek-V4.1-Flash.html#multi-node-colocated-deployment" target="_blank" rel="noopener noreferrer">vLLM Ascend 部署配置 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/deepseek_v41/model.py#L510" target="_blank" rel="noopener noreferrer">源层复用源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/deepseek_v41/cache_config.py#L181" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a></div>
-      </div>
-    </details>
-    <div id="mc-glm-dcp-source" class="mc-source-links" hidden>
-      <a href="https://github.com/vllm-project/vllm-ascend/blob/main/vllm_ascend/attention/context_parallel/sfa_cp.py" target="_blank" rel="noopener noreferrer">GLM DCP Indexer 布局 ↗</a>
-    </div>
-    </div>
-  </details>
+      </section>
+    </section>
+  </div>
+</details>
 </main>
 <script type="application/json" id="mc-catalog">/* @embed model-catalog */</script>
 <script type="module">

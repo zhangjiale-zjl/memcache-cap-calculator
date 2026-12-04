@@ -9,6 +9,9 @@ export const memcacheProfile = {
 };
 
 export const ubsioProfile = {
+  source: "https://gitcode.com/openeuler/ubs-io",
+  // The public revision contains the same file-index declarations as the measured tree.
+  sourceRevision: "b63d767f82ed02cb4bace24a914a527958bdabfa",
   revision: "7516850f0142d4b673d151c39039f6fd478c4407",
   sourceTree: "fca670e887771e9c5bcc46098b6743bcc46b049c",
   abi: "x86-64 · libstdc++ ABI 1 · glibc 2.43",
