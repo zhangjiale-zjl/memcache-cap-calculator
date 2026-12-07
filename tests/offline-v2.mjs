@@ -54,6 +54,11 @@ function exercisePage(testLargeCapacities) {
     memHistory:q("mem-observation").textContent,
     metaRows:q("meta-structures").rows.length, localRows:q("local-structures").rows.length,
     hasLease:!!q("structure-lease-clients"), localTable:q("local-structures").textContent};
+  const datasetInputs = [...q("dataset-label").parentElement.querySelectorAll("input")];
+  result.datasetForm = {
+    labels:datasetInputs.map(input => input.labels[0].firstChild.textContent),
+    columns:new Set(datasetInputs.map(input => input.getBoundingClientRect().left)).size
+  };
   const dramDetail = q("dram-detail");
   const formulas = q("formulas"), fsBasis = q("fs-basis"), fsStructures = q("fs-structures");
   const tabs = [...formulas.querySelectorAll('[role="tab"]')];
@@ -218,27 +223,38 @@ function exercisePage(testLargeCapacities) {
       return stageCells();
     });
     setCapacity("block", fields.block.defaultValue);
-    result.defaultSequence = {count:fields.sequenceCount.value, landingKeys:landingKeys()};
+    result.defaultSequence = {count:fields.requestCount.value, landingKeys:landingKeys()};
     result.singleSequenceOverview = kvState();
-    setCapacity("sequenceCount", "10");
+    setCapacity("requestCount", "10");
     result.tenSequences = {budget:budgets(), landingKeys:landingKeys(), overview:kvState()};
+    const prefixGroups = 2;
+    setCapacity("reuseInterval", String(prefixGroups));
+    result.sharedDataset = {landing:landingKeys(), total:kvState().total, single:kvState().single, budget:budgets()};
+    setCapacity("prefixPercent", "100");
+    result.fullReuse = landingKeys();
+    setCapacity("reuseInterval", "0");
+    result.invalidInterval = [fields.reuseInterval.getAttribute("aria-invalid"), landingKeys(), kvState().total.label];
+    setCapacity("reuseInterval", fields.reuseInterval.defaultValue);
+    setCapacity("prefixPercent", "101");
+    result.invalidPercent = [fields.prefixPercent.getAttribute("aria-invalid"), landingKeys(), kvState().total.label];
+    setCapacity("prefixPercent", "0");
     setCapacity("block", "192");
     const largeCount = Math.floor(Number.MAX_SAFE_INTEGER / count("sequence-keys")) - 17;
-    setCapacity("sequenceCount", String(largeCount));
+    setCapacity("requestCount", String(largeCount));
     result.largeSequenceBatch = {count:largeCount, overview:kvState()};
-    setCapacity("sequenceCount", String(Number.MAX_SAFE_INTEGER));
-    result.overflowSequence = {error:q("sequence-count-error").textContent, overview:kvState()};
+    setCapacity("requestCount", String(Number.MAX_SAFE_INTEGER));
+    result.overflowSequence = {error:q("dataset-error").textContent, overview:kvState()};
     setCapacity("block", fields.block.defaultValue);
     setCapacity("sequence", "16K", true);
     const sameLengthBudget = budgets();
-    setCapacity("sequenceCount", "3");
+    setCapacity("requestCount", "3");
     result.sequenceBatch = {length:fields.sequence.value,
       singleKeys:count("sequence-keys"), landingKeys:landingKeys(), budget:budgets(), sameLengthBudget};
     result.invalidSequenceCounts = ["", "0", "1.5", "-1"].map(value => {
-      setCapacity("sequenceCount", value);
-      return [fields.sequenceCount.getAttribute("aria-invalid"), q("sequence-count-error").textContent, landingKeys(), budgets(), kvState().total];
+      setCapacity("requestCount", value);
+      return [fields.requestCount.getAttribute("aria-invalid"), q("dataset-error").textContent, landingKeys(), budgets(), kvState().total];
     });
-    setCapacity("sequenceCount", "1");
+    setCapacity("requestCount", "1");
     setCapacity("sequence", "32768");
     result.restoredLandingKeys = landingKeys();
   }
@@ -357,6 +373,7 @@ async function variant(name, module, edit) {
 }
 
 const reference=await variant("reference");
+assert.deepEqual(reference.datasetForm,{labels:["序列长度","复用间隔","前缀复用率","请求总数"], columns:4});
 assert.deepEqual(reference.ubsioIndex,{label:"1.572 MiB", bytes:"1648194"});
 assert.deepEqual(reference.ubsioIndex,reference.fsIndex);
 assert.equal(reference.normal.metadata,8656230);
@@ -385,12 +402,17 @@ assert.deepEqual([reference.normal.dramFullKeys,reference.normal.fsFullKeys],ref
 assert.deepEqual(reference.defaultSequence,{count:"1", landingKeys:"512"});
 const single = reference.singleSequenceOverview;
 const ten = reference.tenSequences;
-assert.equal(single.pill,"单序列 512 Key · 1 条序列");
+assert.equal(single.pill,"单序列 512 Key · 1 条请求");
 assert.deepEqual(single.total,single.single);
 assert.deepEqual(single.totalAllocation,single.allocation);
 assert.deepEqual(ten.budget,reference.normal);
 assert.equal(ten.landingKeys,"5,120");
-assert.equal(ten.overview.pill,"单序列 512 Key · 10 条序列");
+assert.deepEqual(reference.sharedDataset,{landing:"3,072",total:{label:"48 GiB", bytes:String(48n * 2n ** 30n)},
+  single:single.single, budget:reference.normal});
+assert.equal(reference.fullReuse,"1,024");
+assert.deepEqual(reference.invalidInterval,["true","—","—"]);
+assert.deepEqual(reference.invalidPercent,["true","—","—"]);
+assert.equal(ten.overview.pill,"单序列 512 Key · 10 条请求");
 assert.deepEqual(ten.overview.single,single.single);
 assert.deepEqual(ten.overview.allocation,single.allocation);
 assert.deepEqual(ten.overview.total,{label:"80 GiB", bytes:String(BigInt(single.single.bytes) * 10n)});
@@ -408,7 +430,7 @@ const {budget: batchBudget, sameLengthBudget, ...sequenceBatch} = reference.sequ
 assert.deepEqual(sequenceBatch,{length:"16384", singleKeys:256, landingKeys:"768"});
 assert.deepEqual(batchBudget,sameLengthBudget);
 for (const state of reference.invalidSequenceCounts) {
-  assert.deepEqual(state,["true","序列个数须为大于 0 的整数。","—",sameLengthBudget,{label:"—",bytes:""}]);
+  assert.deepEqual(state,["true","请求总数须为大于 0 的安全整数。","—",sameLengthBudget,{label:"—",bytes:""}]);
 }
 assert.equal(reference.restoredLandingKeys,"512");
 const tabIds = ["core", "meta", "fs", "layout"].map(name => "mc-formula-tab-" + name);
@@ -681,6 +703,7 @@ assert.equal(embedded.fsFormula,"索引 = (144 + S + H) B/Key");
 assert.match(embedded.fsHistory,/317\.285～317\.873.*334 B\/Key/);
 
 const pending=await variant("grow-pending","ubsio/wcache",'wcacheLayout.types.sliceRef.size += 16;');
+assert.equal(pending.datasetForm.columns,2);
 assert.deepEqual(pending.formulaBoot, tabState(2));
 assert.deepEqual(pending.stageAction,reference.stageAction);
 assert.equal(pending.metaLayout.columns, 1);

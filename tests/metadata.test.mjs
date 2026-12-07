@@ -6,6 +6,7 @@ import {metaServiceLayout} from "../src/metadata/memcache/meta-service.mjs";
 import {localServiceLayout} from "../src/metadata/memcache/local-service.mjs";
 import {createMemcacheBudget} from "../src/metadata/memcache/budget.mjs";
 import {createDramPoolBudget} from "../src/metadata/memcache/pool.mjs";
+import {datasetBlocksPerShard, maxPrefixPercent} from "../src/kv-cache/dataset.mjs";
 import {localFsLayout, createLocalFsBudget} from "../src/metadata/ubsio/localfs.mjs";
 import {wcacheLayout, createWCacheBudget} from "../src/metadata/ubsio/wcache.mjs";
 import {formatCost, structureEquation} from "../src/ui/metadata-basis.mjs";
@@ -29,6 +30,21 @@ function landing(budget, dram, disk) {
   return budget.landing([{length: 156, dramKeys: dram}], [disk]);
 }
 const files = [{length: 156, value: 4096, sequenceKeys: 1}];
+
+test("数据集只复用完整共享块、保留滑窗与共享前缀内的检查点", () => {
+  const length = 1024, span = 128, retained = 2, requestCount = 4, reuseInterval = 2;
+  const all = {span, blocks:length / span, variants:[{}]};
+  const window = {...all, blocks:retained};
+  const groups = [all, window, {...window, checkpointed:true}];
+  const at = (prefixPercent, interval = reuseInterval) =>
+    datasetBlocksPerShard(groups, length, {requestCount, reuseInterval:interval, prefixPercent});
+  assert.deepEqual(at(0),[32,8,8]);
+  assert.deepEqual(at(49),[26,8,8]);
+  assert.deepEqual(at(50),[24,8,6]);
+  assert.deepEqual(at(90),[18,6,6]);
+  assert.deepEqual(at(maxPrefixPercent),[16,4,4]);
+  assert.deepEqual(at(maxPrefixPercent, requestCount+1),at(0));
+});
 
 test("ABI、短字符串以及单次分配的档位", () => {
   assert.deepEqual([15, 16, 156].map(memAbi.keyHeap), [48, 64, 192]);

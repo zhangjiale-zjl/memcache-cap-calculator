@@ -237,11 +237,11 @@ function makeGroups(p,t) {
     rsets.forEach((set,i)=>{
       const count=local(set,s).length;
       const checks=Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints));
-      shape(s.stage,i+(p.kind==="glmHybrid"?2:1),"循环状态 · "+count+" 层",count*stateSize(p,t),B,shard,1,checks);
+      shape(s.stage,i+(p.kind==="glmHybrid"?2:1),"循环状态 · "+count+" 层",count*stateSize(p,t),B,shard,1,checks,{checkpointed:true});
     });
     if(p.kind==="qsa"){
       const count=local(p.ple,s).length, span=(p.pleKernel-1)*p.dilation+t.k;
-      shape(s.stage,rsets.length+2,"PLE 卷积状态",count*p.pleChannels*span*2,B,1,1,Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints)));
+      shape(s.stage,rsets.length+2,"PLE 卷积状态",count*p.pleChannels*span*2,B,1,1,Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints)),{checkpointed:true});
     }
     if(p.kind==="msa"&&draft&&last){
       const span=draft.window||t.T,heads=Math.min(t.tp,draft.h);

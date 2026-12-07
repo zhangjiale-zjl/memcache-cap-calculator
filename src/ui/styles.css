@@ -606,6 +606,7 @@ body {margin:0}
 #mc-app .mc-param-row {display:grid;grid-template-columns:5.4rem minmax(0,1fr);align-items:center;gap:10px;min-width:0}
 #mc-app .mc-row-title {margin:0;color:var(--mc-ink);font-size:13px;font-weight:670;line-height:1.2}
 #mc-app .mc-row-values {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch;min-width:0}
+#mc-app .mc-dataset-fields {grid-template-columns:repeat(4,minmax(0,1fr))}
 #mc-app .mc-topology-fields {
   --dcp-min-width:90px;
   grid-template-columns:repeat(3,minmax(0,1fr)) minmax(var(--dcp-min-width),1.45fr) minmax(0,1fr);
@@ -635,7 +636,7 @@ body {margin:0}
   #mc-app .mc-param-row {grid-template-columns:3.4rem minmax(0,1fr);gap:5px}
   #mc-app .mc-row-values {gap:5px}
   #mc-app .mc-topology-fields {--dcp-min-width:73px}
-  #mc-app .mc-sequence-input {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mc-app .mc-dataset-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
   #mc-app .mc-toggle {min-height:26px;font-size:12px}
 }
 @media(max-width:420px) {

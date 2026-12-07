@@ -7,6 +7,7 @@ const project = fileURLToPath(new URL("../", import.meta.url));
 const templatePath = "src/ui/index.html";
 const modules = [
   "src/kv-cache/layout.mjs",
+  "src/kv-cache/dataset.mjs",
   "src/metadata/abi.mjs",
   "src/metadata/memcache/meta-service.mjs",
   "src/metadata/memcache/local-service.mjs",

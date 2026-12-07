@@ -87,14 +87,16 @@
               <label class="mc-field" for="mc-ssm">循环状态精度<select id="mc-ssm" name="ssm"></select></label>
           </div>
         </div>
-        <div class="mc-param-row" role="group" aria-labelledby="mc-sequence-label">
-          <h3 class="mc-row-title" id="mc-sequence-label">序列</h3>
-          <div class="mc-row-values mc-sequence-input">
-            <label class="mc-field" for="mc-sequence-length">长度<span class="mc-with-unit"><input id="mc-sequence-length" name="sequence" type="text" data-quantity="sequence" value="32768" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="序列长度（token）" aria-errormessage="mc-errors"><span class="mc-unit" aria-hidden="true">token</span></span></label>
-            <label class="mc-field" for="mc-sequence-number" title="按等长且前缀独立的序列估算全部落盘所需容量">个数<span class="mc-with-unit"><input id="mc-sequence-number" name="sequenceCount" type="number" value="1" min="1" step="1" inputmode="numeric" required aria-label="序列个数（条）" aria-errormessage="mc-sequence-count-error"><span class="mc-unit" aria-hidden="true">条</span></span></label>
+        <div class="mc-param-row" role="group" aria-labelledby="mc-dataset-label">
+          <h3 class="mc-row-title" id="mc-dataset-label">数据集</h3>
+          <div class="mc-row-values mc-dataset-fields">
+            <label class="mc-field" for="mc-sequence-length">序列长度<span class="mc-with-unit"><input id="mc-sequence-length" name="sequence" type="text" data-quantity="sequence" value="32768" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="序列长度（token）" aria-errormessage="mc-errors"><span class="mc-unit" aria-hidden="true">token</span></span></label>
+            <label class="mc-field" for="mc-reuse-interval" title="轮流访问的不同前缀数。顺序模式下，同一前缀每隔这么多条请求出现一次">复用间隔<span class="mc-with-unit"><input id="mc-reuse-interval" name="reuseInterval" type="number" value="10" min="1" step="1" inputmode="numeric" required aria-label="复用间隔（请求条数）" aria-errormessage="mc-dataset-error"><span class="mc-unit" aria-hidden="true">条</span></span></label>
+            <label class="mc-field" for="mc-prefix-percent" title="每条请求中可复用的前缀 token 占比">前缀复用率<span class="mc-with-unit"><input id="mc-prefix-percent" name="prefixPercent" type="number" value="50" min="0" max="100" step="1" inputmode="numeric" required aria-label="前缀复用率（百分比）" aria-errormessage="mc-dataset-error"><span class="mc-unit" aria-hidden="true">%</span></span></label>
+            <label class="mc-field" for="mc-request-count">请求总数<span class="mc-with-unit"><input id="mc-request-count" name="requestCount" type="number" value="1" min="1" step="1" inputmode="numeric" required aria-label="请求总数（条）" aria-errormessage="mc-dataset-error"><span class="mc-unit" aria-hidden="true">条</span></span></label>
           </div>
         </div>
-        <p id="mc-sequence-count-error" class="mc-error" role="alert" hidden></p>
+        <p id="mc-dataset-error" class="mc-error" role="alert" hidden></p>
         <div class="mc-param-row">
           <label class="mc-row-title" for="mc-speculative">投机推理</label>
           <label class="mc-toggle" for="mc-speculative">
@@ -123,7 +125,7 @@
     <section class="mc-kv-summary" aria-labelledby="mc-kv-heading">
       <div class="mc-kv-header">
         <h3 id="mc-kv-heading">KV Cache</h3>
-        <p class="mc-kv-caption">单序列 <span id="mc-kv-keys">—</span> Key · <span id="mc-kv-sequence-count">—</span> 条序列</p>
+        <p class="mc-kv-caption">单序列 <span id="mc-kv-keys">—</span> Key · <span id="mc-kv-sequence-count">—</span> 条请求</p>
       </div>
       <div class="mc-kv-flow">
         <div class="mc-kv-stage">
@@ -136,7 +138,7 @@
         </div>
         <div class="mc-kv-stage">
           <span class="mc-kv-stage-label" id="mc-all-sequences-heading">总序列</span>
-          <output id="mc-all-sequences-value" for="mc-sequence-length mc-sequence-number" aria-labelledby="mc-all-sequences-heading">—</output>
+          <output id="mc-all-sequences-value" for="mc-sequence-length mc-request-count mc-reuse-interval mc-prefix-percent" aria-labelledby="mc-all-sequences-heading">—</output>
         </div>
       </div>
       <div hidden>
@@ -145,7 +147,7 @@
         <output id="mc-key-size">—</output>
         <output id="mc-sequence-allocation" for="mc-sequence-length">—</output>
         <output id="mc-sequence-allocation-keys" for="mc-sequence-length">—</output>
-        <output id="mc-all-sequences-allocation" for="mc-sequence-length mc-sequence-number">—</output>
+        <output id="mc-all-sequences-allocation" for="mc-sequence-length mc-request-count mc-reuse-interval mc-prefix-percent">—</output>
       </div>
     </section>
     <section class="mc-service-split" aria-labelledby="mc-share-heading">
@@ -292,7 +294,7 @@
 <p id="mc-fs-limits" class="mc-secondary"></p>
     <div class="mc-table-wrap">
       <table class="mc-results mc-fs-table">
-        <caption class="mc-sr">LocalFS 高水位、配额上限和当前序列的落盘开销</caption>
+        <caption class="mc-sr">LocalFS 高水位、配额上限和当前数据集的落盘开销</caption>
         <thead><tr><th scope="col">落盘场景</th><th scope="col">物理 Key</th><th scope="col">逻辑文件大小</th><th scope="col">文件数据块</th><th scope="col">两级目录估算</th><th scope="col">LocalFS 索引内存</th></tr></thead>
         <tbody id="mc-fs-rows"></tbody>
       </table>
@@ -324,6 +326,7 @@
         <div><dt>KV Value / Key</dt><dd><code id="mc-value-formula">B × 本 stage 层数 × 每分片 KV 头数 × 128 × 2 × KV 元素字节数</code></dd></div>
         <div><dt>分配 / Key</dt><dd><code>A = ⌈Value / 4096⌉ × 4096 B</code></dd></div>
         <div><dt>单序列 KV Cache</dt><dd><code id="mc-sequence-formula">每组 Key 数 = 导出块或检查点数 × 物理分片数，按各 stage 求和。</code></dd></div>
+        <div><dt>总序列 KV Cache</dt><dd>前缀组数取复用间隔与请求总数的较小值。每组保留的完整共享块按前缀组数计，其余块按请求总数计。滑窗按保留的尾部块、循环状态按均匀分布的检查点估算。</dd></div>
         <div><dt>容量与水位</dt><dd><code id="mc-count-formula">N = ⌊C × w / A⌋，KV 池占用 = N × A</code></dd></div>
         <div><dt>Meta / Local 元数据</dt><dd><code>Meta = Σ(每个物理 Key 的 Meta B/Key)，Local = Σ(每个物理 Key 的 Local B/Key)</code></dd></div>
       </dl>

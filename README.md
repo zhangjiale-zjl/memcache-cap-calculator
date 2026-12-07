@@ -9,12 +9,16 @@
 ## 核心特性
 
 - **模型与 KV 布局**：内置 30 款模型配置，覆盖 Qwen、DeepSeek、GLM、Kimi、MiniMax 的 GQA/MHA、MLA、SFA、GDN、QSA+GDN+PLE、KDA、压缩 MLA + 滑窗和 MSA 布局。
-- **完整并行与推理参数**：支持 `TP` / `PP` / `PCP` / `DCP` / `KVPP` 并行策略、自定义 `block_size`、**序列长度与序列个数**、多种 KV/索引精度（BF16、FP16、INT8、FP8、MXFP8、FP4、TurboQuant 4-bit）以及投机推理（MTP、DSpark、EAGLE3）。
+- **完整并行与推理参数**：支持 `TP` / `PP` / `PCP` / `DCP` / `KVPP` 并行策略、自定义 `block_size`、**数据集序列长度、复用间隔、前缀复用率和请求总数**、多种 KV/索引精度（BF16、FP16、INT8、FP8、MXFP8、FP4、TurboQuant 4-bit）以及投机推理（MTP、DSpark、EAGLE3）。
 - **三池超大容量与多级联合建模**：DRAM 池、WCache 池与 LocalFS 总容量均支持最高 **1,000 PiB（`1,048,576,000 GiB`）**，支持 `G/GB/GiB`、`T/TB/TiB`、`P/PB/PiB` 单位输入并自动换算为 `GiB`；底层采用 `BigInt` 精确整字节计算，覆盖淘汰水位、4 KiB 池对齐分配、高水位/池满物理 Key 与各 PP Stage / 缓存组明细（自适应 `KiB / MiB / GiB` 展示）。
 - **一体式总览仪表盘**：右侧总览按关注优先级呈现**内存预算开销**与**元数据预算开销**双 KPI、三栏 **KV Cache**（`单 Key` / `单序列` / `总序列`）、**元数据内存构成 SVG 环形图**以及 **DRAM / LocalFS 存储池高水位进度条**。
 - **源码级元数据开销与四页签公式面板**：依据 C++ 结构体对齐与堆分配档位估算 `MetaService`、`LocalService` 和 `LocalFS` 文件索引的元数据内存（内存预算 = DRAM 池 + WCache 池 + 三项元数据之和）。底部「计算公式与依据」提供 **`核心公式` / `MemCache 元数据` / `UBSIO LocalFS` / `推算口径`** 四个平级页签，支持键盘切换、锚点跳转、宽屏双栏结构表、落盘增量与磁盘占用明细及历史实测对照。
 
 ## 快速开始
+
+「数据集」采用 happy-infer `prefix_cache_generation` 的 `group_size=1` 口径。序列长度、复用间隔、前缀复用率、请求总数分别对应 `tokens`、`num_diff_prefix`、`fraction`、`num_prompts`。实际使用的前缀组数取复用间隔与请求总数的较小值，组内请求共享指定比例的前缀 token，其余 token 按独立后缀估算。
+
+「总序列」和「当前数据集全部落盘」按各缓存组实际保留的块去重。共享前缀只覆盖完整块，滑窗取序列尾部保留块的交集，循环状态检查点按完整块均匀分布估算。结果表示这组请求的总存储需求，池高水位按配置容量单独计算。
 
 - **在线使用**：直接打开 [https://memcache-cap-calculator.zjl-tool.workers.dev/](https://memcache-cap-calculator.zjl-tool.workers.dev/)，即开即用。
 - **本地离线构建**：确保本机已安装 Node.js，在项目根目录执行：

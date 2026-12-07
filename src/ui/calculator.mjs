@@ -228,7 +228,7 @@ function showKeySample(){
   const g=activeGroups[+part("key-sample-group").value]||activeGroups[0], v=g?.variants[0];
   output("key-sample",v?.key||"—");output("key-sample-size",v?"字符串 "+v.length+" B · 单份堆块 "+v.storage+" B":"—");
 }
-function storageShapes(groups, dramHigh, hasLocalFs) {
+function storageShapes(groups, dramHigh, hasLocalFs, datasetBlocks) {
   const files = new Map();
   for (const [i, group] of groups.entries()) {
     if (group.count === 0) continue;
@@ -241,10 +241,11 @@ function storageShapes(groups, dramHigh, hasLocalFs) {
       let file = files.get(shape);
       if (!file) {
         const sizes = hasLocalFs ? localFs.file(value, length) : {value, length};
-        file = {...sizes, sequenceKeys: 0, dramKeys: 0};
+        file = {...sizes, sequenceKeys: 0, datasetKeys: 0, dramKeys: 0};
         files.set(shape, file);
       }
       file.sequenceKeys += group.blocks;
+      if (datasetBlocks) file.datasetKeys += datasetBlocks[i];
       file.dramKeys += Math.floor(dramCount / variantCount) + Number(rank < dramCount % variantCount);
     });
   }
@@ -254,7 +255,7 @@ function storageShapes(groups, dramHigh, hasLocalFs) {
 const localFsScenarios = [
   ["high", "LocalFS 高水位"],
   ["quota", "LocalFS 配额上限"],
-  ["sequence", "当前序列全部落盘"]
+  ["sequence", "当前数据集全部落盘"]
 ];
 
 function showLocalFsRows(results) {
@@ -439,12 +440,11 @@ function readStorageSettings() {
   return {fs,wc,message};
 }
 
-function renderLocalFs(files, diskBytes, sequenceCount) {
+function renderLocalFs(files, diskBytes, hasDataset) {
   const err = part("fs-error");
   err.hidden = true;
   try {
-    const results = {sequence: sequenceCount === null ? null :
-      localFs.totals(files, files.map(file => file.sequenceKeys * sequenceCount))};
+    const results = {sequence: hasDataset ? localFs.totals(files, files.map(file => file.datasetKeys)) : null};
     const body = part("fs-files");
     const headers = Array.from(body.parentElement.tHead.rows[0].cells, cell => cell.textContent);
     body.replaceChildren();
@@ -493,7 +493,7 @@ function renderLocalFs(files, diskBytes, sequenceCount) {
 }
 
 function renderStorage(groups, dramScenarios, settings, dramIssue) {
-  const files = storageShapes(groups, dramScenarios.high, settings.fs.enabled);
+  const files = storageShapes(groups, dramScenarios.high, settings.fs.enabled, settings.datasetBlocks);
   let backendIssue = "";
   if (settings.wc.enabled) {
     if (files.some(f=>!Number.isSafeInteger(f.value)||f.value<1||f.value>0xffffffff)) backendIssue="本组 Blob 超出 UBSIO 支持的 1～4,294,967,295 B。";
@@ -502,7 +502,7 @@ function renderStorage(groups, dramScenarios, settings, dramIssue) {
   let wc = null, disk = null;
   if (settings.fs.enabled) {
     if (backendIssue) clearLocalFs(backendIssue);
-    else disk = renderLocalFs(files, settings.fs.bytes, settings.sequenceCount);
+    else disk = renderLocalFs(files, settings.fs.bytes, settings.datasetBlocks !== null);
   }
   if (settings.wc.enabled && !backendIssue && files.length) {
     wc = wcache.estimate(files, settings.wc.bytes, settings.fs.enabled, disk?.keys ?? 0);
@@ -526,20 +526,32 @@ function clearPool(reason, settings){
   part("key-sample-group").replaceChildren();part("key-sample-choice").hidden=true;showKeySample();
   output("announce",reason);
 }
-function showSequenceCountError(message, count = null) {
-  const label = count === null ? "—" : fmt(count);
+function readDataset() {
+  const requestCount = fields.requestCount.valueAsNumber;
+  const reuseInterval = fields.reuseInterval.valueAsNumber;
+  const prefixPercent = fields.prefixPercent.valueAsNumber;
+  const positiveInteger = n => Number.isSafeInteger(n) && n > 0;
+  const validCount = positiveInteger(requestCount);
+  const validInterval = positiveInteger(reuseInterval);
+  const validPercent = Number.isInteger(prefixPercent) && prefixPercent >= 0 && prefixPercent <= maxPrefixPercent;
+  fields.requestCount.setAttribute("aria-invalid", String(!validCount));
+  fields.reuseInterval.setAttribute("aria-invalid", String(!validInterval));
+  fields.prefixPercent.setAttribute("aria-invalid", String(!validPercent));
+  const label = validCount ? fmt(requestCount) : "—";
   output("overview-sequence-count", label);
   output("kv-sequence-count", label);
-  fields.sequenceCount.setAttribute("aria-invalid", String(Boolean(message)));
-  output("sequence-count-error", message);
-  part("sequence-count-error").hidden = !message;
+  const errors = [];
+  if (!validCount) errors.push("请求总数须为大于 0 的安全整数。");
+  if (!validInterval) errors.push("复用间隔须为大于 0 的安全整数。");
+  if (!validPercent) errors.push("前缀复用率须为 0～100 的整数。");
+  output("dataset-error", errors.join(" "));
+  part("dataset-error").hidden = !errors.length;
+  return errors.length ? null : {requestCount, reuseInterval, prefixPercent};
 }
 function render(){
   const dram = readCapacity(fields.dram, {allowZero: false});
-  const sequenceCount = fields.sequenceCount.valueAsNumber;
-  const validCount = Number.isSafeInteger(sequenceCount) && sequenceCount > 0;
-  const settings = {dram, sequenceCount: validCount ? sequenceCount : null, ...readStorageSettings()};
-  showSequenceCountError(validCount ? "" : "序列个数须为大于 0 的整数。", settings.sequenceCount);
+  const dataset = readDataset();
+  const settings = {dram, datasetBlocks:null, ...readStorageSettings()};
   const p=profiles.get(fields.model.value),t=topo();
   const groupContext=p.name+" · TP "+t.tp+" · PP "+t.pp;
   output("group-context",groupContext);
@@ -583,9 +595,13 @@ function render(){
     if(!groups.length){clearPool("本组参数没有有效的物理缓存组。", settings);return;}
     const samples=groups.flatMap(g=>g.variants);
     const total=groups.reduce((s,g)=>s+g.count,0);
-    if (validCount && !Number.isSafeInteger(total * sequenceCount)) {
-      settings.sequenceCount = null;
-      showSequenceCountError("当前序列长度和个数组合的 Key 总数超出精确计算范围。");
+    if (dataset) {
+      settings.datasetBlocks = datasetBlocksPerShard(groups, t.T, dataset);
+      if (!settings.datasetBlocks) {
+        fields.requestCount.setAttribute("aria-invalid", "true");
+        output("dataset-error", "数据集去重后的 Key 总数超出精确计算范围。");
+        part("dataset-error").hidden = false;
+      }
     }
     const keySelect=part("key-sample-group"),which=keySelect.value;
     values(keySelect,groups.map((_,i)=>i),which,i=>"PP"+groups[i].stage+" · 组"+groups[i].id+" "+groups[i].label);
@@ -603,11 +619,12 @@ function render(){
     output("sequence-keys",keysPerSequence);
     output("kv-keys",keysPerSequence);
     output("sequence-allocation-keys",keysPerSequence);
-    const overviewCount = settings.sequenceCount === null ? null : BigInt(settings.sequenceCount);
     for (const [name, size] of [["value", "net"], ["allocation", "alloc"]]) {
       const bytes = groups.reduce((sum, group) => sum + BigInt(group.count) * BigInt(group[size]), 0n);
       budgetBytes("sequence-" + name, bytes);
-      budgetBytes("all-sequences-" + name, overviewCount === null ? null : bytes * overviewCount);
+      const datasetBytes = settings.datasetBlocks?.reduce((sum, blocks, i) =>
+        sum + BigInt(blocks) * BigInt(groups[i].variants.length) * BigInt(groups[i][size]), 0n);
+      budgetBytes("all-sequences-" + name, datasetBytes ?? null);
     }
     const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,percentOf(dram.bytes,w))) : [null,null,null];
     const v = scenarios[1];
