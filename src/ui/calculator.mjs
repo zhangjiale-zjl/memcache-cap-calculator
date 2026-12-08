@@ -1,6 +1,10 @@
 (() => {
 "use strict";
-const catalog = JSON.parse(document.getElementById("mc-catalog").textContent);
+function poolPaths(caps) {
+  return [0, 1].filter(layerwise => (layerwise ? caps.lw : caps.pool) !== "no");
+}
+const catalog = JSON.parse(document.getElementById("mc-catalog").textContent)
+  .filter(model => poolPaths(modelCapabilities(model)).length > 0);
 const profiles = new Map(catalog.map(p => [p.name, p]));
 const root = document.getElementById("mc-app");
 const part = id => document.getElementById("mc-" + id);
@@ -36,7 +40,8 @@ function configureParallel(p,caps,read,changed) {
   const tpSizes=caps.tp==="no" ? [1] : parallelSizesUpTo(tpLimit).filter(n=>p.q%n===0 &&
     (mla(p)||isV4(p)||p.h%n===0||n%p.h===0) && (!stateful(p)||p.kh%n===0&&p.vh%n===0));
   const maxTp=tpSizes.at(-1);
-  const layerwise=caps.lw!=="no" && Number(read("lw",0))===1;
+  const paths=poolPaths(caps);
+  const layerwise=paths.includes(1) && (!paths.includes(0) || Number(read("lw",0))===1);
   const maxPcp=caps.pcp==="no" || layerwise ? 1 : maxPrefillContextParallelSize;
   const allowKvpp=shared && caps.kvpp!=="no" && !layerwise && maxTp*maxPcp>1;
   let wantDcp=Number(read("dcp",1));
@@ -91,8 +96,8 @@ function configureParallel(p,caps,read,changed) {
   fields.pcp.closest("label").title=pcpShardsState(p)?"按头分片的循环状态使用 TP × PCP":
     shared?"所选 PCP 决定联合 DCP 的可用度数。启用 KVPP 时，分片数为 TP × PCP":"同一前缀的普通 KV 块由 PCP rank 分工写入";
   values(fields.kvpp,allowKvpp && dcp===1?[0,1]:[0],Number(kvpp),v=>v?"启用":"关闭");
-  const allowLayerwise=caps.lw!=="no" && !kvpp && pcp===1 && dcp<=tp;
-  values(fields.lw,allowLayerwise?[0,1]:[0],Number(layerwise),v=>v?"GVA Layerwise":"非 Layerwise");
+  const allowedPaths=kvpp || pcp>1 || dcp>tp ? [0] : paths;
+  values(fields.lw,allowedPaths,Number(layerwise),v=>v?"GVA Layerwise":"非 Layerwise");
 }
 function values(select,options,current,display=String) {
   select.replaceChildren(...options.map(v=>new Option(display(v),String(v))));
@@ -557,7 +562,6 @@ function render(){
   output("group-context",groupContext);
   const measured=lookupMeasure(p,t);
   const actual=measured && t.T===32768 && (!stateful(p)||t.checkpoints===(measured.cp||4));
-  const featureCaps=modelCapabilities(p,t.dtype);
   part("glm-dcp-source").hidden=p.kind!=="sfa";
   part("estimated-source").href=p.source;part("config-source").href=p.source;part("guide-source").href=p.guide;
   output("basis-model",p.name);output("value-formula",kinds[p.kind]+"，按本 stage 的属主层、分片头、实际缓存行宽和组跨度求和。");
@@ -587,7 +591,6 @@ function render(){
       err.hidden = false;
       err.textContent = "DRAM 池容量须大于 0，最大为 1,000 PiB（1,048,576,000 GiB），可输入 100T 或 100P。水位应满足 0 ≤ 低水位 < 高水位 ≤ 100。";
     }
-    if(featureCaps[t.lw?"lw":"pool"]==="no"){clearPool("模型支持矩阵将这条 MemCache 路径标为不支持。", settings);return;}
     if(t.kvpp && stateful(p))throw Error("KVPP 需要单个完整 MLA/SFA 组。");
     const raw=makeGroups(p,t);
     addExternalDraft(p,t,raw);
@@ -657,9 +660,9 @@ function render(){
 for(const family of ["Qwen","GLM","DeepSeek","Kimi","MiniMax"]){
   const node=document.createElement("optgroup");node.label=family;
   for(const p of catalog.filter(p=>p.family===family))node.append(new Option(p.name,p.name));
-  fields.model.appendChild(node);
+  if(node.childElementCount) fields.model.appendChild(node);
 }
-fields.model.value="Qwen3-32B";configureModel(profiles.get(fields.model.value));render();
+configureModel(profiles.get(fields.model.value));render();
 form.addEventListener("change", event => {
   const name = event.target.name, p = profiles.get(fields.model.value);
   if (name === "model") configureModel(p);

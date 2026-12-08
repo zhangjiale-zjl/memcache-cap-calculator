@@ -54,6 +54,27 @@ function exercisePage(testLargeCapacities) {
     memHistory:q("mem-observation").textContent,
     metaRows:q("meta-structures").rows.length, localRows:q("local-structures").rows.length,
     hasLease:!!q("structure-lease-clients"), localTable:q("local-structures").textContent};
+  if (testLargeCapacities) {
+    const selected = fields.model.value;
+    const listed = new Set(Array.from(fields.model.options, option => option.value));
+    const catalog = JSON.parse(q("catalog").textContent);
+    result.hiddenModels = catalog.filter(model => !listed.has(model.name)).map(model => model.name).sort();
+    result.emptyPoolResults = [];
+    const choose = (field, value) => {
+      field.value = value;
+      field.dispatchEvent(new Event("change", {bubbles:true}));
+    };
+    for (const name of listed) {
+      choose(fields.model, name);
+      for (const path of Array.from(fields.lw.options, option => option.value)) {
+        choose(fields.lw, path);
+        for (const id of ["sequence-keys", "key-value", "cap-dram-keys", "cap-fs-keys", "budget-total"]) {
+          if (!/[1-9]/.test(q(id).textContent)) result.emptyPoolResults.push({name, path, id});
+        }
+      }
+    }
+    choose(fields.model, selected);
+  }
   const datasetInputs = [...q("dataset-label").parentElement.querySelectorAll("input")];
   result.datasetForm = {
     labels:datasetInputs.map(input => input.labels[0].firstChild.textContent),
@@ -373,6 +394,8 @@ async function variant(name, module, edit) {
 }
 
 const reference=await variant("reference");
+assert.deepEqual(reference.hiddenModels, ["Qwen3.5-27B", "Qwen3.5-397B-A17B", "Qwen3.6-27B", "Qwen3.6-35B-A3B"]);
+assert.deepEqual(reference.emptyPoolResults, []);
 assert.deepEqual(reference.datasetForm,{labels:["序列长度","复用间隔","前缀复用率","请求总数"], columns:4});
 assert.deepEqual(reference.ubsioIndex,{label:"1.572 MiB", bytes:"1648194"});
 assert.deepEqual(reference.ubsioIndex,reference.fsIndex);

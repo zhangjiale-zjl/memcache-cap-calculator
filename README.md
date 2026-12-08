@@ -8,7 +8,7 @@
 
 ## 核心特性
 
-- **模型与 KV 布局**：内置 30 款模型配置，覆盖 Qwen、DeepSeek、GLM、Kimi、MiniMax 的 GQA/MHA、MLA、SFA、GDN、QSA+GDN+PLE、KDA、压缩 MLA + 滑窗和 MSA 布局。
+- **模型与 KV 布局**：模型列表覆盖 Qwen、DeepSeek、GLM、Kimi、MiniMax。计算器按模型能力表筛选 MemCache 入池路径，非 Layerwise 与 GVA Layerwise 均明确不支持的模型自动隐藏。仅有一种可用路径时自动选定该路径。能力表标为待验证或未标注的路径按模型配置静态估算。
 - **完整并行与推理参数**：支持 `TP` / `PP` / `PCP` / `DCP` / `KVPP` 并行策略、自定义 `block_size`、**数据集序列长度、复用间隔、前缀复用率和请求总数**、多种 KV/索引精度（BF16、FP16、INT8、FP8、MXFP8、FP4、TurboQuant 4-bit）以及投机推理（MTP、DSpark、EAGLE3）。
 - **三池超大容量与多级联合建模**：DRAM 池、WCache 池与 LocalFS 总容量均支持最高 **1,000 PiB（`1,048,576,000 GiB`）**，支持 `G/GB/GiB`、`T/TB/TiB`、`P/PB/PiB` 单位输入并自动换算为 `GiB`；底层采用 `BigInt` 精确整字节计算，覆盖淘汰水位、4 KiB 池对齐分配、高水位/池满物理 Key 与各 PP Stage / 缓存组明细（自适应 `KiB / MiB / GiB` 展示）。
 - **一体式总览仪表盘**：右侧总览按关注优先级呈现**内存预算开销**与**元数据预算开销**双 KPI、三栏 **KV Cache**（`单 Key` / `单序列` / `总序列`）、**元数据内存构成 SVG 环形图**以及 **DRAM / LocalFS 存储池高水位进度条**。
@@ -70,7 +70,7 @@ npx wrangler deploy
 | DeepSeek-R1、V3.2，GLM-5 至 5.3 的非混合 MLA/SFA | 可选 PCP | 独立 MLA DCP 须整除 TP，稀疏 SFA 取 DCP=TP。联合 DCP 取 PCP 或 TP × PCP。KVPP 按 TP × PCP 分层并使用 DCP1 |
 | Kimi-K3、K3.1-Pro | TP × PCP 须整除 KDA 状态头数 | K3 可单独启用 DCP。K3.1-Pro 支持 PCP 与 DCP 联用。KVPP 关闭 |
 | GLM-5.3-Flash、Qwen3.8-Flash-Next | TP × PCP 须整除循环状态头数 | DCP1，KVPP 关闭 |
-| 其余 Qwen3.5、3.6、3.8 的普通 GDN 布局，MiniMax-M3、M3.1-Flash | PCP1 | DCP1，KVPP 关闭 |
+| 其余可选 Qwen 的普通 GDN 布局，MiniMax-M3、M3.1-Flash | PCP1 | DCP1，KVPP 关闭 |
 
 GVA Layerwise 使用 PCP1。Qwen3.8-27B 在 A3、950DT 等典配可按其 Qwen3.5 实现的 `SupportsPP` 接口估算 PP。300I Duo 典配使用 PP1。[上下文并行](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/context_parallel.html) · [KVPP](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/kvpp.html) · [PP 实现条件](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/pipeline_parallel.html) · [Qwen3.8-27B 部署](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/Qwen3.8-27B.html)
 
