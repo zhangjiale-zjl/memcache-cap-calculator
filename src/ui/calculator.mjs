@@ -16,21 +16,56 @@ const number = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:3});
 const money = new Intl.NumberFormat("zh-CN", {minimumFractionDigits:2, maximumFractionDigits:2});
 const budgetPercent = new Intl.NumberFormat("zh-CN", {style:"percent", maximumFractionDigits:3});
 const sharePercent = new Intl.NumberFormat("zh-CN", {style:"percent", minimumFractionDigits:1, maximumFractionDigits:1});
-const memAbi = createBudgetAbi(memcacheProfile), ubsAbi = createBudgetAbi(ubsioProfile);
-const metaCosts = compileOwnership(metaServiceLayout, memAbi);
-const localCosts = compileOwnership(localServiceLayout, memAbi);
-const memCache = createMemcacheBudget(metaCosts, localCosts);
-const {priceGroups, scalePool} = createDramPoolBudget(memCache, align);
-const localFs = createLocalFsBudget(compileOwnership(localFsLayout, ubsAbi), distributeStorageKeys);
-const wcache = createWCacheBudget(compileOwnership(wcacheLayout, ubsAbi), distributeStorageKeys);
-renderMetadataBasis(document, metaCosts, localCosts, localFs, metadataObservations);
-const report = part("fs-report");
-if (location.protocol === "file:" && report.dataset.reportHref) {
-  report.href = report.dataset.reportHref;
-  report.target = "_blank";
-  report.rel = "noopener noreferrer";
-  report.textContent = "LocalFS 源码核算与实测报告 ↗";
+const {versions, defaultVersionId} = JSON.parse(part("baselines").textContent);
+const versionTrigger = part("version-trigger"), versionPanel = part("version-popover");
+const versionOptions = versionPanel.querySelector(".mc-version-options");
+let metaCosts, memCache, priceGroups, scalePool, localFs, wcache;
+
+function selectVersion(version) {
+  const memAbi = createBudgetAbi(version.memcacheProfile), ubsAbi = createBudgetAbi(version.ubsioProfile);
+  metaCosts = compileOwnership(version.metaServiceLayout, memAbi);
+  const localCosts = compileOwnership(version.localServiceLayout, memAbi);
+  memCache = createMemcacheBudget(metaCosts, localCosts);
+  ({priceGroups, scalePool} = createDramPoolBudget(memCache, align));
+  localFs = createLocalFsBudget(compileOwnership(version.localFsLayout, ubsAbi), distributeStorageKeys);
+  wcache = createWCacheBudget(compileOwnership(version.wcacheLayout, ubsAbi), distributeStorageKeys);
+  renderMetadataBasis(document, metaCosts, localCosts, localFs, version);
+  versionTrigger.dataset.version = version.id;
+  part("version-current").textContent = version.label;
+  for (const button of versionOptions.children) {
+    button.setAttribute("aria-pressed", String(button.dataset.version === version.id));
+  }
+  render();
 }
+
+function showVersionPanel(open) {
+  versionPanel.hidden = !open;
+  versionTrigger.setAttribute("aria-expanded", String(open));
+}
+
+for (const version of versions) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mc-version-option";
+  button.dataset.version = version.id;
+  button.textContent = version.label;
+  button.addEventListener("click", () => {
+    selectVersion(version);
+    showVersionPanel(false);
+    versionTrigger.focus({preventScroll: true});
+  });
+  versionOptions.append(button);
+}
+versionTrigger.addEventListener("click", () => showVersionPanel(versionPanel.hidden));
+document.addEventListener("click", event => {
+  if (!versionPanel.hidden && !part("version-switcher").contains(event.target)) showVersionPanel(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || event.defaultPrevented || versionPanel.hidden) return;
+  showVersionPanel(false);
+  versionTrigger.focus({preventScroll: true});
+  event.preventDefault();
+});
 function configureParallel(p,caps,read,changed) {
   const degree=n=>n===1?"关闭":String(n);
   const shared=sharedAttention(p);
@@ -267,10 +302,11 @@ function showLocalFsRows(results) {
   const body = part("fs-rows");
   body.replaceChildren();
   for (const [name, label] of localFsScenarios) {
+    if (name === "quota" && !localFs.hasWatermark) continue;
     const total = results[name];
     const quantities = total ? [total.keys, total.logical, total.blocks, total.directory, total.index] : [];
     const cells = total ? [fmt(total.keys), ...quantities.slice(1).map(mem)] : Array(5).fill("—");
-    tableRow(body, [label, ...cells]);
+    tableRow(body, [name === "high" && !localFs.hasWatermark ? "LocalFS 盘满估算" : label, ...cells]);
     const row = body.lastElementChild;
     row.dataset.fsScenario = name;
     quantities.forEach((value, i) => {
@@ -329,7 +365,7 @@ function showLocalFsCapacity(total, {files, logicalLimit, diskBytes, notice}) {
     const sizes = files.filter((_, i) => !total.keys || total.counts[i]).map(file => file[name]);
     renderKeyBytesEquation("fs-capacity-" + name, total.keys, sizes, total[name]);
   }
-  budgetBytes("fs-capacity-logical-limit", logicalLimit, "逻辑高水位上限 ");
+  budgetBytes("fs-capacity-logical-limit", logicalLimit, localFs.hasWatermark ? "逻辑高水位上限 " : "配置容量上限 ");
   budgetBytes("fs-capacity-directory", total.directory);
   budgetBytes("fs-capacity-total", BigInt(total.blocks) + BigInt(total.directory));
   budgetBytes("fs-capacity-disk-limit", diskBytes, "文件系统总容量 ");
@@ -475,8 +511,10 @@ function renderLocalFs(files, diskBytes, hasDataset) {
     if (diskBytes !== null) {
       const {quota, high} = localFs.limits(diskBytes);
       results.high = localFs.capacity(files, high, diskBytes);
-      results.quota = localFs.capacity(files, quota, diskBytes);
-      output("fs-limits", "文件系统总容量 " + mem(diskBytes) + " · 单 slot 逻辑配额 " + mem(quota) + " · 逻辑高水位 " + mem(high));
+      results.quota = localFs.hasWatermark ? localFs.capacity(files, quota, diskBytes) : results.high;
+      output("fs-limits", "文件系统总容量 " + mem(diskBytes) + (localFs.hasWatermark ?
+        " · 单 slot 逻辑配额 " + mem(quota) + " · 逻辑高水位 " + mem(high) :
+        " · LocalSystem 无内置淘汰水位，按盘满估算。"));
       showLocalFsCapacity(results.high, {files, logicalLimit: high, diskBytes, notice: noFiles});
     } else {
       const notice = "请在参数区填写有效的文件系统容量。";
@@ -662,7 +700,10 @@ for(const family of ["Qwen","GLM","DeepSeek","Kimi","MiniMax"]){
   for(const p of catalog.filter(p=>p.family===family))node.append(new Option(p.name,p.name));
   if(node.childElementCount) fields.model.appendChild(node);
 }
-configureModel(profiles.get(fields.model.value));render();
+configureModel(profiles.get(fields.model.value));
+const requestedVersion = new URLSearchParams(location.search).get("v");
+selectVersion(versions.find(version => version.id === requestedVersion || version.label === requestedVersion)
+  ?? versions.find(version => version.id === defaultVersionId));
 form.addEventListener("change", event => {
   const name = event.target.name, p = profiles.get(fields.model.value);
   if (name === "model") configureModel(p);

@@ -1,19 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {memcacheProfile, ubsioProfile, createBudgetAbi, compileOwnership, distributeStorageKeys} from "../src/metadata/abi.mjs";
-import {metaServiceLayout} from "../src/metadata/memcache/meta-service.mjs";
-import {localServiceLayout} from "../src/metadata/memcache/local-service.mjs";
+import {createBudgetAbi, compileOwnership, distributeStorageKeys} from "../src/metadata/abi.mjs";
+import {versions, defaultVersionId} from "../src/metadata/index.mjs";
 import {createMemcacheBudget} from "../src/metadata/memcache/budget.mjs";
 import {createDramPoolBudget} from "../src/metadata/memcache/pool.mjs";
 import {datasetBlocksPerShard, maxPrefixPercent} from "../src/kv-cache/dataset.mjs";
-import {localFsLayout, createLocalFsBudget} from "../src/metadata/ubsio/localfs.mjs";
-import {wcacheLayout, createWCacheBudget} from "../src/metadata/ubsio/wcache.mjs";
+import {createLocalFsBudget} from "../src/metadata/ubsio/localfs.mjs";
+import {createWCacheBudget} from "../src/metadata/ubsio/wcache.mjs";
 import {formatCost, structureEquation} from "../src/ui/metadata-basis.mjs";
 import {assembleV2} from "../scripts/build-v2.mjs";
 import {probeSource, checkLayout} from "../scripts/layout-probe.mjs";
 
-const evidence = JSON.parse(await readFile(new URL("../evidence/metadata-observations.json", import.meta.url)));
+const [latest] = versions;
+const {memcacheProfile, ubsioProfile, metaServiceLayout, localServiceLayout, localFsLayout, wcacheLayout,
+  observations:evidence} = latest;
 const memAbi = createBudgetAbi(memcacheProfile), ubsAbi = createBudgetAbi(ubsioProfile);
 const GiB = 2 ** 30;
 function memory(metaLayout = metaServiceLayout, localLayout = localServiceLayout) {
@@ -30,6 +31,95 @@ function landing(budget, dram, disk) {
   return budget.landing([{length: 156, dramKeys: dram}], [disk]);
 }
 const files = [{length: 156, value: 4096, sequenceKeys: 1}];
+
+test("版本注册顺序、提交日期和独立布局", () => {
+  assert.equal(latest.id, defaultVersionId);
+  assert.equal(defaultVersionId, "latest");
+  assert.equal(new Set(versions.map(v => v.id)).size, versions.length);
+  assert.match(latest.commitDate, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(new Date(latest.commitDate).toISOString().slice(0, 10), latest.commitDate);
+  assert.equal(latest.label, "latest-" + latest.commitDate.slice(5));
+  const seen = new Set();
+  for (const version of versions) {
+    const owned = new Set();
+    function visit(value) {
+      if (!value || typeof value !== "object" || owned.has(value)) return;
+      assert.ok(!seen.has(value), version.id + " shares a mutable definition");
+      owned.add(value);
+      Object.values(value).forEach(visit);
+    }
+    visit(version);
+    for (const obj of owned) seen.add(obj);
+    for (const field of ["label", "commitDate", "memcacheProfile", "ubsioProfile", "observations",
+      "metaServiceLayout", "localServiceLayout", "localFsLayout", "wcacheLayout"]) assert.ok(version[field], field);
+  }
+});
+
+test("发布版修改 sizeof 仅改变该版本的预算与探针对照", async t => {
+  const release = versions.find(version => version.id === "1.3.1");
+  const record = release.metaServiceLayout.types["mem-blob"], original = record.size;
+  t.after(() => { record.size = original; });
+  const cost = version => {
+    const abi = createBudgetAbi(version.memcacheProfile);
+    const model = compileOwnership(version.metaServiceLayout, abi);
+    return model.bytes(model.scenario("dram"), evidence.memcacheRpc.keyLength);
+  };
+  const target = cost(release), control = cost(latest);
+  record.size += release.memcacheProfile.alignment;
+  assert.equal(cost(release), target + release.memcacheProfile.alignment);
+  assert.equal(cost(latest), control);
+  const report = await readFile(new URL("../evidence/1.3.1/memcache-9922c255-x86_64-abi0.layout", import.meta.url), "utf8");
+  assert.throws(() => checkLayout("memcache", report, release.id), /mem-blob sizeof/);
+  assert.throws(() => probeSource("memcache", "invalid-version"), /Unknown metadata version/);
+  assert.match(probeSource("memcache", release.id), /memcache \/ 1\.3\.1/);
+});
+
+test("v1.3.1 的 DRAM、共有副本及后端独驻成本按发布标签定价", () => {
+  const release = versions.find(version => version.label === "v1.3.1");
+  const abi = createBudgetAbi(release.memcacheProfile);
+  const meta = compileOwnership(release.metaServiceLayout, abi), local = compileOwnership(release.localServiceLayout, abi);
+  const keyLength = evidence.memcacheRpc.keyLength;
+  const bytes = owner => [meta.bytes(meta.scenario(owner), keyLength), local.bytes(local.scenario(owner), keyLength)];
+  assert.deepEqual(bytes("dram"), [924, 320]);
+  assert.deepEqual(bytes("shared"), [1100, 368]);
+  assert.deepEqual(bytes("backend"), [588, 368]);
+});
+
+test("两个 MemCache 基线的目标架构布局与 AArch64 编译结果一致", async () => {
+  for (const version of versions.filter(v => ["latest", "1.3.1"].includes(v.id))) {
+    const commit = version.memcacheProfile.revision.slice(0, 8);
+    const path = "../evidence/" + version.id + "/memcache-" + commit + "-aarch64-abi0.sizeof";
+    const lines = (await readFile(new URL(path, import.meta.url), "utf8")).trim().split(/\r?\n/);
+    const sizes = new Map(lines.filter(line => !line.startsWith("#")).map(line => line.split(" ")));
+    const abi = createBudgetAbi(version.memcacheProfile);
+    for (const layout of [version.metaServiceLayout, version.localServiceLayout]) {
+      const model = compileOwnership(layout, abi);
+      for (const [id, type] of Object.entries(layout.types)) {
+        if (!type.probe?.type) continue;
+        const compiled = Number(sizes.get(id));
+        assert.ok(Number.isInteger(compiled), id);
+        if (type.heapBytes !== undefined) assert.equal(abi.chunk(compiled), type.heapBytes, id);
+        else assert.equal(compiled, model.sizeOf(id).size, id);
+      }
+    }
+  }
+});
+
+test("UBSIO release/1.3 按哈希路径存储原始 Value，容量只受磁盘空间约束", async () => {
+  const release = versions.find(version => version.label === "v1.3.1");
+  const fs = createLocalFsBudget(compileOwnership(release.localFsLayout, createBudgetAbi(release.ubsioProfile)), distributeStorageKeys);
+  const value = 4096;
+  for (const length of [16, 156, 255]) {
+    assert.deepEqual(fs.file(value, length), {value, length, logical:value, blocks:value, footer:0, index:0});
+  }
+  assert.equal(fs.hasWatermark, false);
+  assert.deepEqual(fs.limits(GiB), {quota:GiB, high:GiB});
+  const file = {...fs.file(value, 156), sequenceKeys:1};
+  const fit = fs.capacity([file], GiB, GiB), next = fs.totals([file], [fit.keys + 1]);
+  assert.ok(fit.keys > 0 && fit.blocks + fit.directory <= GiB && next.blocks + next.directory > GiB);
+  const report = await readFile(new URL("../evidence/1.3.1/ubsio-ac248552-x86_64-abi1.layout", import.meta.url), "utf8");
+  assert.equal(checkLayout("ubsio", report, release.id).entries, 8);
+});
 
 test("数据集只复用完整共享块、保留滑窗与共享前缀内的检查点", () => {
   const length = 1024, span = 128, retained = 2, requestCount = 4, reuseInterval = 2;
@@ -263,15 +353,18 @@ test("删除被引用类型或内嵌循环会直接报告模型错误", () => {
   fs.types.FileRecord.members.push({type:"IndexedFile"});
   assert.throws(()=>fileSystem(fs),/invalid embedded type/);
   const ambiguous=structuredClone(metaServiceLayout);
-  ambiguous.types["meta-map"].size=64;
+  ambiguous.types["meta-map"].heapBytes=80;
   assert.throws(()=>memory(ambiguous),/choose one size basis for meta-map/);
 });
 
 test("真实 C++ 布局探针按构建 ABI 核对节点并报告差异", async () => {
-  const output = async name => readFile(new URL("../evidence/" + name, import.meta.url), "utf8");
+  const output = async name => readFile(new URL("../evidence/latest/" + name, import.meta.url), "utf8");
   const ubs = await output("ubsio-7516850f-x86_64-abi1.layout");
   const mem = await output("memcache-409a63d3-x86_64-abi0.layout");
   assert.equal(checkLayout("ubsio", ubs).entries, 12);
+  const stamped = "baseline latest ubsio " + ubsioProfile.revision + "\n" + ubs;
+  assert.equal(checkLayout("ubsio", stamped, defaultVersionId).version, defaultVersionId);
+  assert.throws(() => checkLayout("ubsio", stamped, "1.3.1"), /baseline mismatch/);
   assert.throws(() => checkLayout("memcache", mem), /mem-obj-meta sizeof\/alignof 136\/8 vs 144\/8/);
   assert.throws(() => checkLayout("ubsio", ubs.replace("abi 1", "abi 0")), /ABI \/ pointer width mismatch/);
   assert.throws(() => checkLayout("ubsio", ubs.replace(/^IndexedFile .*$/m, "")), /IndexedFile missing/);
@@ -293,4 +386,8 @@ test("历史实测独立于当前布局，模型源码可重复生成单文件",
   assert.doesNotMatch(html, /\/\* @embed /);
   assert.doesNotMatch(html,/<script\s+[^>]*src=/i);
   assert.match(html,/MemCache &amp; UBS IO \| 缓存容量计算器/);
+  const bundled = JSON.parse(html.match(/id="mc-baselines">([^<]+)<\/script>/)[1]);
+  assert.deepEqual(bundled, {defaultVersionId, versions});
+  const withReport = await assembleV2(undefined, {localFsReportHref:"report.html?a=1&b=2"});
+  assert.match(withReport, /data-report-href="report\.html\?a=1&amp;b=2"/);
 });

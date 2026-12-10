@@ -16,12 +16,14 @@
 
 ## 快速开始
 
+右下角可切换 MemCache / UBSIO 元数据基线。默认 `latest-11-24` 的日期来自 MemCache 提交 `409a63d3`（2026-11-24）。`v1.3.1` 对应 MemCache 标签 `v1.3.1`（`9922c255`）和 UBSIO 分支 `release/1.3`（`ac248552`）。切换会保留表单参数并重算总览、明细和公式。离线文件和在线页面均可用 `?v=v1.3.1` 或 `?v=1.3.1` 指定发布版。
+
 「数据集」采用 happy-infer `prefix_cache_generation` 的 `group_size=1` 口径。序列长度、复用间隔、前缀复用率、请求总数分别对应 `tokens`、`num_diff_prefix`、`fraction`、`num_prompts`。实际使用的前缀组数取复用间隔与请求总数的较小值，组内请求共享指定比例的前缀 token，其余 token 按独立后缀估算。
 
 「总序列」和「当前数据集全部落盘」按各缓存组实际保留的块去重。共享前缀只覆盖完整块，滑窗取序列尾部保留块的交集，循环状态检查点按完整块均匀分布估算。结果表示这组请求的总存储需求，池高水位按配置容量单独计算。
 
 - **在线使用**：直接打开 [https://memcache-cap-calculator.zjl-tool.workers.dev/](https://memcache-cap-calculator.zjl-tool.workers.dev/)，即开即用。
-- **本地离线构建**：确保本机已安装 Node.js，在项目根目录执行：
+- **本地离线构建**：使用支持 JSON import attributes 的 Node.js（本仓库使用 Node.js 24 验证），在项目根目录执行：
 
 ```sh
 node scripts/build-v2.mjs
@@ -59,6 +61,20 @@ npx wrangler deploy
 | `WCache > 0` 且 `LocalFS = 0` | MemCache DRAM + UBSIO WCache | WCache 容量计入内存预算，不计 LocalFS 落盘与文件索引 |
 | `WCache > 0` 且 `LocalFS > 0` | MemCache DRAM + UBSIO WCache + LocalFS | 完整多级缓存，计入落盘文件数据块、目录及常驻文件索引 |
 
+### v1.3.1 的元数据与 LocalFS 口径
+
+按 AArch64、libstdc++ ABI 0、156 B Key、单副本且写租约已释放估算。SSD 使用 MemCache 的默认聚合元数据模式。表内数值为 B/物理 Key。
+
+| 驻留状态 | v1.3.1 MetaService | latest-11-24 MetaService | LocalService（两个版本） |
+| --- | ---: | ---: | ---: |
+| 仅 DRAM | 924 | 956 | 320 |
+| DRAM 与 SSD 共有 | 1,100 | 1,132 | 368 |
+| DRAM 淘汰后仅 SSD | 588 | 620 | 368 |
+
+`ValueLruItem::lazy_` 与 `MmcMemObjMeta::keepSsdOnEvict_` 属于 11 月 24 日的基线。发布标签中的哈希节点和对象分别占 56 B、136 B，对应 64 B、144 B 的堆块。11 月 24 日分别占 64 B、144 B，对应 80 B、160 B 的堆块。每个 Key 各持有一份，两者合计相差 32 B。LocalService 的树节点和 `MmcMemBlobDesc` 分别占 64 B、40 B。结构大小由源码探针核对，堆预算包含分配档位、Key 字符区与每 Key 的桶均摊。[发布版探针记录](evidence/1.3.1/)。
+
+UBSIO `release/1.3` 的 `FileSystemFactory` 注册了 `local`。`LocalSystem` 对 Key 取 SHA-256，使用 2 位和 3 位十六进制前缀建立两层目录，按原长度写入 Value。应用常驻文件索引为 **0 B/Key**，文件尾为 **0 B**。页面按配置容量、4 KiB 数据块和两级目录占用估算盘满 Key 数。该后端没有内置容量配额或淘汰高水位。磁盘 inode、内核 dentry 和临时 I/O 缓冲区另计。[后端注册](https://gitcode.com/openeuler/ubs-io/blob/ac2485528f6a33e7ad579ad3cbc0234b4c151a74/ubsio-boostio/src/underfs/file_system_factory.h#L50) · [写入与路径生成](https://gitcode.com/openeuler/ubs-io/blob/ac2485528f6a33e7ad579ad3cbc0234b4c151a74/ubsio-boostio/src/underfs/local_system.cpp#L126)。
+
 ### 并行配置
 
 下表列出非 Layerwise 路径可用于容量估算的组合。PCP 在改变入池分片或参与 DCP、KVPP 容量组合的模型上可选。可选的 PCP 和 TP 取 1～16 的 2 次幂，PP 取不超过主干层数的 2 次幂。模型矩阵标为待验证或已停止维护的条目，按适用的后端规则估算。[模型支持矩阵](https://github.com/vllm-project/vllm-ascend/blob/89a6a8e09f9eec697977ebd5736cb4965912cf3f/docs/source/user_guide/support_matrix/supported_models.md)
@@ -80,11 +96,14 @@ GVA Layerwise 使用 PCP1。Qwen3.8-27B 在 A3、950DT 等典配可按其 Qwen3.
 | --- | --- |
 | [src/ui](src/ui/) | 页面模板、内联矢量图标、样式、表单交互、总览仪表盘与四页签公式面板 |
 | [src/kv-cache](src/kv-cache/) | 模型目录（`models.json`）、并行约束、精度与投机布局、各 Stage KV 缓存组计算 |
-| [src/metadata/memcache](src/metadata/memcache/) | `MetaService`、`LocalService`、物理 Key 与 DRAM 池预算定义 |
-| [src/metadata/ubsio](src/metadata/ubsio/) | `LocalFS` 和 `WCache` 的容量、文件对齐与元数据预算定义 |
-| [evidence](evidence/) | 对应源码版本的 RPC / 文件索引实测记录与 C++ 布局探针输出 |
+| [src/metadata/index.mjs](src/metadata/index.mjs) | 有序版本注册表，首项为默认版本 |
+| [src/metadata/versions](src/metadata/versions/) | 每个版本独立维护 ABI、源码提交、四组结构与分配定义及实测样本 |
+| [src/metadata/abi.mjs](src/metadata/abi.mjs) | 公共结构体编译、堆分档与分配辅助函数 |
+| [src/metadata/memcache](src/metadata/memcache/) | 公共 MemCache 驻留成本与 DRAM 池缩放算法 |
+| [src/metadata/ubsio](src/metadata/ubsio/) | 公共 LocalFS 容量与文件对齐算法、WCache 容量与元数据预算算法 |
+| [evidence](evidence/) | 按版本目录存放 C++ 探针原始输出 |
 | [scripts](scripts/) | 单文件 HTML 构建脚本与 C++ 布局探针生成器 |
-| [tests](tests/) | 元数据数值回归测试（17 项）与离线浏览器端到端验证 |
+| [tests](tests/) | 版本隔离、元数据数值与离线浏览器回归 |
 | [wrangler.jsonc](wrangler.jsonc) | Cloudflare Workers 静态资源发布配置 |
 | `public/` | 本地构建产物目录（Git 忽略） |
 | [licenses](licenses/) | 页面中引用的 MemCache C++ 声明所适用的上游许可协议 |
@@ -109,14 +128,16 @@ node tests/offline-v2.mjs "<Chrome 或 Chromium 可执行文件>" "<临时目录
 
 ## 元数据预算维护
 
-页面中的结构明细、计价公式和容量汇总均由 `src/metadata/` 中的单一数据源驱动，对应关系如下：
+每个版本在 `src/metadata/versions/<id>/` 下维护六个文件。`profile.mjs` 记录版本 ID、显示名、MemCache 参考提交日期 `commitDate`、两套 ABI 和源码版本。`observations.json` 保存该版本的实测对照，无样本的项目填 `null`。下表以 `latest/` 为例。
 
 | 上游变化范围 | 维护文件 | 联动的计算结果 |
 | --- | --- | --- |
-| MemCache 对象、Blob、租约与索引节点 | [meta-service.mjs](src/metadata/memcache/meta-service.mjs) | DRAM 单 Key、共有 Key 增量、后端独驻、`MetaService` 总额与结构明细 |
-| 本地描述符、索引与向量容量 | [local-service.mjs](src/metadata/memcache/local-service.mjs) | 三种驻留状态的 `LocalService` 开销、总额与结构明细 |
-| UBSIO 文件索引、淘汰节点、文件尾或配额 | [localfs.mjs](src/metadata/ubsio/localfs.mjs) | 单文件索引内存与磁盘字节、可容纳 Key 数与 LocalFS 明细 |
-| WCache 待发布对象、内存池记录、PT 表与保留桶 | [wcache.mjs](src/metadata/ubsio/wcache.mjs) | 各类对象按生命周期计费，池内记录在主机预算中仅计一次 |
+| MemCache 对象、Blob、租约与索引节点 | [meta-service.mjs](src/metadata/versions/latest/meta-service.mjs) | DRAM 单 Key、共有 Key 增量、后端独驻、`MetaService` 总额与结构明细 |
+| 本地描述符、索引与向量容量 | [local-service.mjs](src/metadata/versions/latest/local-service.mjs) | 三种驻留状态的 `LocalService` 开销、总额与结构明细 |
+| UBSIO 文件索引、淘汰节点、文件尾或配额 | [localfs.mjs](src/metadata/versions/latest/localfs.mjs) | 单文件索引内存与磁盘字节、可容纳 Key 数与 LocalFS 明细 |
+| WCache 待发布对象、内存池记录、PT 表与保留桶 | [wcache.mjs](src/metadata/versions/latest/wcache.mjs) | 各类对象按生命周期计费，池内记录在主机预算中仅计一次 |
+
+新增版本时复制一个完整版本目录，设置新 ID 和显示名，填入对应的源码版本、结构定义和实测样本。在[版本注册表](src/metadata/index.mjs)的数组内追加一行导入，新版本即参与离线构建、页面切换和探针生成。
 
 ### 更新流程
 
@@ -130,13 +151,15 @@ node tests/offline-v2.mjs "<Chrome 或 Chromium 可执行文件>" "<临时目录
    - `owners` 表示各驻留状态持有的份数，`keyCopies` 表示额外持有的 Key 字符串份数。
    - 内嵌成员随外层对象计费；向量按 `capacity × sizeof(元素)` 一次申请堆块；池内记录使用 `raw` 标记。
 3. **测试与重新构建**：
-   - 运行上述回归测试并重新生成 HTML。历史 RPC 与文件索引实测样本维护在 [metadata-observations.json](evidence/metadata-observations.json)，页面会按实测 Key 长度并列展示观测值与现行估算值。
+   - 运行上述回归测试并重新生成 HTML。历史 RPC 与文件索引实测样本维护在 各版本的 [observations.json](src/metadata/versions/latest/observations.json)，页面会按实测 Key 长度并列展示观测值与现行估算值。
 
 > **示例**：`MmcMemBlob` 在 `dram / shared / backend` 三种状态分别持有 1、2、1 份。若目标构建下 `sizeof` 从 136 B 增至 144 B，堆块从 144 B 增至 160 B，则单 Key 的 DRAM 预算、共有 Key 的后端增量和后端独驻预算各增加 16 B。相对地，LocalFS 的 `FileRecord` 为内嵌成员，其改动会经 `IndexedFile` 传导至外层哈希节点；若新增字段可落入现有填充空间，则不会改变堆开销。
 
 ### C++ 布局探针校验
 
 当上游数据结构或编译环境发生变化时，可在对应项目的 Linux 构建环境中生成并运行 C++ 布局探针，核对 `sizeof`、`alignof`、堆块分档及租约释放后保留的桶空间。
+
+探针命令最后一个参数为版本 ID，默认为 `latest`。例如 `node scripts/layout-probe.mjs generate memcache /tmp/memcache-1.3.1.cpp 1.3.1`，对应的校验命令为 `node scripts/layout-probe.mjs check memcache /tmp/memcache-1.3.1.txt 1.3.1`。按版本将原始输出保存在 `evidence/<id>/`。
 
 下例中 `MEMCACHE_CPPFLAGS` 与 `UBSIO_CPPFLAGS` 为目标提交实际使用的头文件搜索路径和编译宏，`c++` 需使用目标工具链并在目标架构运行：
 
@@ -158,12 +181,12 @@ node scripts/layout-probe.mjs check ubsio /tmp/ubsio-layout.txt
 
 #### 当前 ABI 基线
 
-指针宽度、字符串 ABI、分配器参数与源码版本统一记录在 [abi.mjs](src/metadata/abi.mjs)：
+下表为 [latest/profile.mjs](src/metadata/versions/latest/profile.mjs) 声明的 ABI 与参考提交。
 
 | 组件 | 预算基线环境 | 探针记录参考 | 备注 |
 | --- | --- | --- | --- |
-| MemCache | AArch64 · glibc 2.35 · libstdc++ ABI 0 | [x86-64 探针记录](evidence/memcache-409a63d3-x86_64-abi0.layout) | x86-64 下 `MmcMemObjMeta` 为 136 B，AArch64 基线为 144 B |
-| UBSIO | x86-64 · glibc 2.43 · libstdc++ ABI 1 | [x86-64 探针记录](evidence/ubsio-7516850f-x86_64-abi1.layout) | 对应 `ubsio-boostio` LocalFS 与 WCache 结构 |
+| MemCache | AArch64 · glibc 2.35 · libstdc++ ABI 0 | [x86-64 探针记录](evidence/latest/memcache-409a63d3-x86_64-abi0.layout) | x86-64 下 `MmcMemObjMeta` 为 136 B，AArch64 基线为 144 B |
+| UBSIO | x86-64 · glibc 2.43 · libstdc++ ABI 1 | [x86-64 探针记录](evidence/latest/ubsio-7516850f-x86_64-abi1.layout) | 对应 `ubsio-boostio` LocalFS 与 WCache 结构 |
 
 ## 许可与致谢
 

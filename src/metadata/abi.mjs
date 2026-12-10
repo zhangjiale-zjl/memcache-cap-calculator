@@ -1,24 +1,3 @@
-// Linux LP64 snapshots used by this calculator. Container nodes with only a
-// measured malloc charge are recorded as heapBytes in their owning component.
-export const memcacheProfile = {
-  source: "https://gitcode.com/Ascend/memcache",
-  revision: "409a63d3f5a89e2dfad49c59291b1026b56c8e84",
-  abi: "AArch64 · libstdc++ ABI 0 · glibc 2.35",
-  cxx11Abi: 0, pointer: 8, alignment: 16, mallocHeader: 8, minChunk: 32,
-  stringObject: 8, stringPrefix: 24, inlineChars: -1
-};
-
-export const ubsioProfile = {
-  source: "https://gitcode.com/openeuler/ubs-io",
-  // The public revision contains the same file-index declarations as the measured tree.
-  sourceRevision: "b63d767f82ed02cb4bace24a914a527958bdabfa",
-  revision: "7516850f0142d4b673d151c39039f6fd478c4407",
-  sourceTree: "fca670e887771e9c5bcc46098b6743bcc46b049c",
-  abi: "x86-64 · libstdc++ ABI 1 · glibc 2.43",
-  cxx11Abi: 1, pointer: 8, alignment: 16, mallocHeader: 8, minChunk: 32,
-  stringObject: 32, stringPrefix: 0, inlineChars: 15
-};
-
 export function alignBytes(bytes, alignment) {
   return Math.ceil(bytes / alignment) * alignment;
 }

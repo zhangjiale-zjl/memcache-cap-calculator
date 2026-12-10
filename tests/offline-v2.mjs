@@ -4,11 +4,14 @@ import {appendFile, cp, mkdir, mkdtemp, writeFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {assembleV2} from "../scripts/build-v2.mjs";
-import {ubsioProfile} from "../src/metadata/abi.mjs";
+import {versions, defaultVersionId} from "../src/metadata/index.mjs";
 
 const [browser, scratch] = process.argv.slice(2);
 if (!browser || !scratch) throw new Error("node tests/offline-v2.mjs CHROME_EXECUTABLE SCRATCH_DIRECTORY");
 const project = fileURLToPath(new URL("../", import.meta.url));
+const latest = versions.find(version => version.id === defaultVersionId);
+const releaseId = "1.3.1";
+const {ubsioProfile} = latest;
 await mkdir(scratch, {recursive:true});
 const work = await mkdtemp(join(resolve(scratch), "offline-"));
 
@@ -207,7 +210,7 @@ function exercisePage(testLargeCapacities) {
   intrinsicDcp.remove();
   const rowKeyCount = row => Number(row.cells[1].textContent.replaceAll(",", ""));
   result.fullDetailKeys = [rowKeyCount(dramDetail.querySelector('[data-scenario="full"]')),
-    rowKeyCount(q("fs-rows").querySelector('[data-fs-scenario="quota"]'))];
+    rowKeyCount(q("fs-rows").querySelector('[data-fs-scenario="quota"]') ?? q("fs-rows").querySelector('[data-fs-scenario="high"]'))];
   const originalHigh = fields.high.value;
   setCapacity("high", "85");
   result.adjustedDramKeys = [count("dram-high-keys"), count("cap-dram-keys"), count("cap-dram-full-keys")];
@@ -364,18 +367,68 @@ function exercisePage(testLargeCapacities) {
     setCapacity("fsCapacity", "1000P");
     result.largeBackendOnly = capacityState();
   }
+  // Exercise real controls after the existing scenarios have captured their results.
+  const trigger = q("version-trigger"), panel = q("version-popover");
+  const buttons = [...panel.querySelectorAll("button")];
+  const isOpen = () => !panel.hidden && trigger.getAttribute("aria-expanded") === "true";
+  const isClosed = () => panel.hidden && trigger.getAttribute("aria-expanded") === "false";
+  const boot = trigger.dataset.version;
+  const modelChange = (name, value) => {
+    fields[name].value = value;
+    fields[name].dispatchEvent(new Event("change", {bubbles:true}));
+  };
+  modelChange("model", "GLM-5.1");
+  modelChange("tp", "4");
+  modelChange("pp", "2");
+  for (const [name, value] of Object.entries({dram:"112", wcCapacity:"48", fsCapacity:"120", low:"66",
+    high:"88", block:"256", sequence:"16K", requestCount:"7", reuseInterval:"3", prefixPercent:"48"})) {
+    setCapacity(name, value);
+  }
+  function snapshot() {
+    return {
+      id:trigger.dataset.version, label:q("version-current").textContent,
+      pressed:buttons.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.version),
+      form:[...fields].filter(el => el.name).map(el => [el.name, el.value, el.checked, el.disabled]),
+      budget:budgets(), equation:q("equation-meta").textContent,
+      fsFormula:q("fs-index-formula").textContent, fsQuota:q("fs-quota-formula").textContent,
+      footerHeading:q("fs-footer-heading").textContent,
+      blobSize:q("structure-mem-blob").closest("th").querySelector(".mc-basis-fields").textContent,
+      donut:bytes("donut-total"), metaArc:q("arc-meta").getAttribute("stroke-dasharray"),
+      memHistory:q("mem-observation").textContent, fsHistory:q("fs-observation").textContent
+    };
+  }
+  const before = snapshot(), initialClosed = isClosed();
+  trigger.click();
+  const opened = isOpen(), above = panel.getBoundingClientRect().bottom <= trigger.getBoundingClientRect().top;
+  trigger.click();
+  const toggleClosed = isClosed();
+  trigger.click();
+  buttons[0].focus();
+  buttons[0].dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true}));
+  const escapeClosed = isClosed() && document.activeElement === trigger;
+  trigger.click();
+  q("capacity-heading").click();
+  const outsideClosed = isClosed();
+  trigger.click();
+  buttons.find(button => button.dataset.version !== boot).click();
+  const other = snapshot(), selectedClosed = isClosed() && document.activeElement === trigger;
+  trigger.click();
+  buttons.find(button => button.dataset.version === boot).click();
+  const style = getComputedStyle(q("version-switcher"));
+  result.switcher = {before, other, restored:snapshot(), initialClosed, opened, above, toggleClosed,
+    escapeClosed, outsideClosed, selectedClosed, finalClosed:isClosed(), options:buttons.map(b => b.textContent),
+    inset:[style.right, style.bottom], position:style.position, padding:parseFloat(getComputedStyle(q("app")).paddingBottom)};
   const record = document.createElement("pre");
   record.id = "v2-budget-test-result";
   record.textContent = JSON.stringify(result);
   document.body.append(record);
 }
 
-async function variant(name, module, edit) {
+async function variant(name, module, edit, version = defaultVersionId, query = "") {
   const root = join(work,name);
   await cp(join(project,"src"),join(root,"src"),{recursive:true});
-  await cp(join(project,"evidence"),join(root,"evidence"),{recursive:true});
   await cp(join(project,"licenses"),join(root,"licenses"),{recursive:true});
-  if (edit) await appendFile(join(root,"src/metadata",module+".mjs"),"\n"+edit+"\n");
+  if (edit) await appendFile(join(root,"src/metadata/versions",version,module+".mjs"),"\n"+edit+"\n");
   const html = await assembleV2(root);
   const run = "<script type=\"module\">(" + exercisePage.toString() + ")(" + (name === "reference") + ");</script>";
   const file = join(root,"calculator.html");
@@ -384,7 +437,7 @@ async function variant(name, module, edit) {
   const windowSize = initialHash ? "500,900" : name === "grow-blob" ? "768,900" : "1280,900";
   const child = spawnSync(browser, ["--headless", "--disable-gpu", "--disable-background-networking",
     "--disable-component-update", "--no-first-run", "--no-default-browser-check", "--enable-logging=stderr",
-    "--window-size=" + windowSize, "--user-data-dir=" + join(work,"browser-profile"), "--dump-dom", pathToFileURL(file).href + initialHash],
+    "--window-size=" + windowSize, "--user-data-dir=" + join(work,"browser-profile"), "--dump-dom", pathToFileURL(file).href + query + initialHash],
     {encoding:"utf8",maxBuffer:8*1024*1024,timeout:45000,windowsHide:true});
   if (child.error) throw child.error;
   assert.equal(child.status,0,child.stderr);
@@ -687,17 +740,26 @@ for (const [i, pool] of ["DRAM", "WCache", "LocalFS"].entries()) {
 }
 assert.match(reference.shared[0],/MmcMemBlob 288 − 144/);
 assert.match(reference.shared[1],/MmcMemBlobDesc 96 − 48/);
-const grow=await variant("grow-blob","memcache/meta-service",'metaServiceLayout.types["mem-blob"].size += 8;');
+const released = await variant("release", undefined, undefined, releaseId, "?v=v1.3.1");
+assert.equal(released.switcher.before.label, "v1.3.1");
+assert.equal(released.detailMetrics.meta, 924);
+assert.equal(released.detailMetrics.local, 320);
+assert.equal(released.normal.ubsio, 0);
+assert.equal(released.normal.fsFullKeys, released.normal.fsKeys);
+assert.ok(released.normal.fsFullKeys > reference.normal.fsFullKeys);
+assert.deepEqual(released.fsStructure.costs, []);
+const grow=await variant("grow-blob","meta-service",'metaServiceLayout.types["mem-blob"].size += 8;',
+  releaseId, "?v=" + releaseId);
 const n=reference.normal;
 assertDcp(grow.dcp);
-assert.equal(grow.normal.meta-n.meta,16*(n.dramKeys+n.fsKeys));
-assert.equal(grow.normal.local,n.local);
-assert.match(grow.metaEquation,/576 \+ 2×S \+ H$/);
+assert.equal(grow.normal.meta-released.normal.meta,16*(released.normal.dramKeys+released.normal.fsKeys));
+assert.equal(grow.normal.local,released.normal.local);
+assert.match(grow.metaEquation,/544 \+ 2×S \+ H$/);
 assert.match(grow.shared[0],/MetaService 192 B/);
 assert.match(grow.shared[0],/MmcMemBlob 320 − 160/);
-assert.match(grow.memHistory,/973\.09.*323\.08.*972 和 320/);
+assert.match(grow.memHistory,/独立实测待采集/);
 
-const add=await variant("add-local","memcache/local-service",`
+const add=await variant("add-local","local-service",`
 localServiceLayout.types.tag = {name:"TestTag",size:24,align:8};
 localServiceLayout.allocations.push({type:"tag",owners:{dram:1,shared:1,backend:1}});`);
 assert.equal(add.normal.local-n.local,32*Math.max(n.dramKeys,n.fsKeys));
@@ -706,7 +768,7 @@ assert.equal(add.localRows,reference.localRows+1);
 assert.match(add.localTable,/TestTag/);
 assert.match(add.localEquation,/160 \+ S$/);
 
-const remove=await variant("remove-buckets","memcache/meta-service",`
+const remove=await variant("remove-buckets","meta-service",`
 metaServiceLayout.allocations = metaServiceLayout.allocations.filter(a=>a.type!=="lease-clients");
 delete metaServiceLayout.types["lease-clients"];`);
 assert.equal(remove.normal.meta-n.meta,-112*n.dramKeys);
@@ -714,7 +776,7 @@ assert.equal(remove.hasLease,false);
 assert.equal(remove.metaRows,reference.metaRows-1);
 assert.match(remove.metaEquation,/448 \+ 2×S \+ H$/);
 
-const embedded=await variant("grow-file-record","ubsio/localfs",
+const embedded=await variant("grow-file-record","localfs",
   'localFsLayout.types.FileRecord.members.push({name:"stamp",type:"u64"});');
 assert.equal(embedded.normal.ubsio-n.ubsio,16*n.fsKeys);
 assert.equal(embedded.normal.meta,n.meta);
@@ -725,7 +787,8 @@ assert.equal(embedded.fsStructure.costs[0],"144 + S + H");
 assert.equal(embedded.fsFormula,"索引 = (144 + S + H) B/Key");
 assert.match(embedded.fsHistory,/317\.285～317\.873.*334 B\/Key/);
 
-const pending=await variant("grow-pending","ubsio/wcache",'wcacheLayout.types.sliceRef.size += 16;');
+const pending=await variant("grow-pending","wcache",'wcacheLayout.types.sliceRef.size += 16;',
+  defaultVersionId, "?v=unknown-version");
 assert.equal(pending.datasetForm.columns,2);
 assert.deepEqual(pending.formulaBoot, tabState(2));
 assert.deepEqual(pending.stageAction,reference.stageAction);
@@ -736,4 +799,53 @@ assert.ok(pending.fsFile.fitsPanel);
 assert.equal(pending.normal.ubsio,n.ubsio);
 assert.deepEqual(pending.memoryOnly,reference.memoryOnly);
 for (const v of [grow,add,remove,embedded,pending]) assert.deepEqual(v.normal.kv,n.kv);
+for (const [run, initial, inset] of [[reference, defaultVersionId, "20px"], [grow, releaseId, "20px"],
+  [pending, defaultVersionId, "12px"]]) {
+  const sw = run.switcher;
+  assert.deepEqual(sw.options, versions.map(version => version.label));
+  assert.equal(sw.before.id, initial);
+  for (const key of ["initialClosed", "opened", "above", "toggleClosed", "escapeClosed", "outsideClosed",
+    "selectedClosed", "finalClosed"]) assert.equal(sw[key], true, key);
+  assert.equal(sw.position, "fixed");
+  assert.deepEqual(sw.inset, [inset, inset]);
+  assert.ok(sw.padding >= 64);
+  assert.notEqual(sw.other.id, initial);
+  assert.deepEqual(sw.other.form, sw.before.form);
+  assert.deepEqual(sw.restored, sw.before);
+  for (const state of [sw.before, sw.other]) {
+    assert.deepEqual(state.pressed, [state.id]);
+    assert.equal(state.label, versions.find(v => v.id === state.id).label);
+    assert.equal(state.donut, state.budget.metadata);
+  }
+}
+const {before:modified, other:control} = grow.switcher;
+assert.deepEqual(control, reference.switcher.before);
+assert.deepEqual(modified.form, control.form);
+assert.deepEqual(modified.budget.kv, control.budget.kv);
+const original = released.switcher.before;
+const growth = 16 * (original.budget.dramKeys + original.budget.fsKeys);
+assert.ok(growth > 0);
+assert.equal(modified.budget.metadata - original.budget.metadata, growth);
+assert.equal(modified.budget.host - original.budget.host, growth);
+assert.notEqual(modified.metaArc, original.metaArc);
+assert.notEqual(modified.equation, original.equation);
+assert.match(modified.blobSize, /sizeof 144 B/);
+assert.match(control.blobSize, /sizeof 136 B/);
+assert.match(control.memHistory, /973\.09/);
+assert.match(modified.fsHistory, /BuildFilePath/);
+const policy=await variant("release-fs-quota","localfs",`
+localFsLayout.disk.quotaPercent = 60;
+localFsLayout.disk.highPercent = 90;
+localFsLayout.disk.footerFixed += 8;`, releaseId, "?v=" + releaseId);
+assert.deepEqual(policy.switcher.other, reference.switcher.before);
+assert.deepEqual(policy.switcher.before, policy.switcher.restored);
+assert.deepEqual(policy.switcher.before.form, reference.switcher.other.form);
+assert.match(policy.switcher.before.fsQuota, /60%/);
+assert.notEqual(policy.switcher.before.footerHeading, reference.switcher.other.footerHeading);
+assert.ok(policy.switcher.before.budget.fsKeys < reference.switcher.other.budget.fsKeys);
+assert.ok(policy.switcher.before.budget.fsFullKeys < reference.switcher.other.budget.fsFullKeys);
+assert.equal(embedded.switcher.other.fsFormula, reference.switcher.other.fsFormula);
+assert.notEqual(embedded.switcher.before.fsFormula, reference.switcher.before.fsFormula);
+assert.deepEqual(embedded.switcher.before, embedded.switcher.restored);
+console.log("Passed desktop/mobile version controls, file:// query initialization, retained form inputs and isolated live budget recalculation.");
 console.log("Passed file:// overview telemetry, adaptive Stage group units, formula tabs, LocalFS breakdowns, three storage pools through 1000 PiB, and five single-component mutations.");

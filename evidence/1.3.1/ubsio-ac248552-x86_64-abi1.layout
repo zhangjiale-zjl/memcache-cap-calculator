@@ -1,0 +1,12 @@
+baseline 1.3.1 ubsio ac2485528f6a33e7ad579ad3cbc0234b4c151a74
+abi 1
+pointer 8
+platform x86_64 glibc 2.43
+keyNode 56 8
+sliceRef 104 8
+slice 88 8
+queueNode 24 8
+flowAddr 16 8
+compactRecord 256 1
+memoryRecord 512 8
+indexTable 114688 8

@@ -9,16 +9,15 @@ export const metaServiceLayout = {
   name: "MetaService",
   types: {
     "meta-map": {
-      name: "metaMap_", kind: "哈希节点", heapBytes: 80,
+      name: "metaMap_", kind: "哈希节点", size: 56, align: 8,
       probe: {header:"mmc_meta_container_lru.cpp", type:"HashNode<decltype(MmcMetaContainerLRU<std::string, MmcMemObjMetaPtr>::metaMap_)>"},
       note: "哈希节点内嵌 Key 和 ValueLruItem。原始 Key 字符区与桶数组分别计费。",
-      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L51",
+      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L42",
       declaration: `struct ValueLruItem {
     Value value_;
     MediaType mediaType_;
     typename std::list<Key>::iterator lruIter_;
     uint64_t accessSequence_;
-    bool lazy_ = false;
 };
 
 std::unordered_map<Key, ValueLruItem> metaMap_;`
@@ -27,20 +26,19 @@ std::unordered_map<Key, ValueLruItem> metaMap_;`
       name: "lruLists_", kind: "链表节点", heapBytes: 32,
       probe: {header:"mmc_meta_container_lru.cpp", type:"ListNode<std::remove_extent_t<decltype(MmcMetaContainerLRU<std::string, MmcMemObjMetaPtr>::lruLists_)>>"},
       note: "DRAM 驻留期间，链表节点持有一份独立的 Key 字符区。",
-      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L61",
+      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L51",
       declaration: "std::list<Key> lruLists_[MEDIA_NONE];"
     },
     "mem-obj-meta": {
-      name: "MmcMemObjMeta", size: 144, align: 8,
+      name: "MmcMemObjMeta", size: 136, align: 8,
       probe: {header:"mmc_mem_obj_meta.h", type:"MmcMemObjMeta"},
       note: "每个物理 Key 持有一个对象，其 Blob 链表按已登记的副本分配节点。",
-      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L164",
+      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L157",
       declaration: `class MmcMemObjMeta : public MmcReferable {
 private:
     uint16_t prot_{0};
     uint8_t priority_{0};
     uint8_t numBlobs_{0};
-    std::atomic<bool> keepSsdOnEvict_{false};
     std::list<MmcMemBlobPtr> blobs_;
     uint64_t size_{0};
     std::mutex mutex_;
@@ -51,7 +49,7 @@ private:
       name: "blobs_", kind: "链表节点", heapBytes: 32,
       probe: {header:"mmc_mem_obj_meta.h", type:"ListNode<decltype(MmcMemObjMeta::blobs_)>"},
       note: "每个 Blob 副本持有一个链表节点。",
-      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L168",
+      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L160",
       declaration: "using MmcMemBlobPtr = MmcRef<MmcMemBlob>;\nstd::list<MmcMemBlobPtr> blobs_;"
     },
     "mem-blob": {
@@ -77,7 +75,7 @@ private:
       probe: {header:"mmc_meta_lease_manager.h", bucketsOf:"decltype(MmcMetaLeaseManager::useClient)"},
       members: [{name: "buckets", type: "pointer", count: 13}],
       note: "DRAM 写租约首次登记分配桶数组，释放后仍保留。此处按未取得读租约的后端副本核算。",
-      source: "src/memcache/csrc/entities/mmc_meta_lease_manager.h#L60",
+      source: "src/memcache/csrc/entities/mmc_meta_lease_manager.h#L58",
       related: [["租约登记和释放", "src/memcache/csrc/entities/mmc_meta_lease_manager.cpp#L26"]],
       declaration: `class MmcMetaLeaseManager : public MmcReferable {
 private:

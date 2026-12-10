@@ -1,7 +1,7 @@
 import {readFile, writeFile, rename, rm, mkdir} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import {resolve, dirname, join} from "node:path";
-import {fileURLToPath} from "node:url";
+import {fileURLToPath, pathToFileURL} from "node:url";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const templatePath = "src/ui/index.html";
@@ -9,8 +9,6 @@ const modules = [
   "src/kv-cache/layout.mjs",
   "src/kv-cache/dataset.mjs",
   "src/metadata/abi.mjs",
-  "src/metadata/memcache/meta-service.mjs",
-  "src/metadata/memcache/local-service.mjs",
   "src/metadata/memcache/budget.mjs",
   "src/metadata/memcache/pool.mjs",
   "src/metadata/ubsio/localfs.mjs",
@@ -21,25 +19,27 @@ const modules = [
 // Inline all assets in the page so the calculator can open directly from disk.
 export async function assembleV2(root = project, {localFsReportHref = ""} = {}) {
   const read = path => readFile(join(root, path), "utf8");
-  const [template, styles, catalog, evidence, entry, license, ...sources] = await Promise.all([
+  const [template, styles, catalog, registry, entry, license, ...sources] = await Promise.all([
     read(templatePath),
     read("src/ui/styles.css"),
     read("src/kv-cache/models.json"),
-    read("evidence/metadata-observations.json"),
+    import(pathToFileURL(join(root, "src/metadata/index.mjs")).href),
     read("src/ui/calculator.mjs"),
     read("licenses/MulanPSL-2.0.txt"),
     ...modules.map(read)
   ]);
   JSON.parse(catalog);
-  const observations = JSON.stringify(JSON.parse(evidence)).replaceAll("<", "\\u003c");
+  const baselines = JSON.stringify({versions: registry.versions, defaultVersionId: registry.defaultVersionId})
+    .replaceAll("<", "\\u003c");
   // The bundled modules share a scope, including the ABI helpers.
   const script = sources.map((source, i) => "// " + modules[i] + "\n" +
     source.replace(/^import \{byteCount\} from "\.\.\/abi\.mjs";\r?\n\r?\n/m, "").trimEnd());
   script.unshift("/* License for included MemCache C++ declarations.\n" + license.trimEnd().replaceAll("*/", "* /") + "\n*/");
-  script.push("const metadataObservations = " + observations + ";", entry.trimEnd());
+  script.push(entry.trimEnd());
   const sections = [
     ["styles", styles.replace(/\r?\n$/, "")],
     ["model-catalog", catalog.trimEnd().replaceAll("<", "\\u003c")],
+    ["metadata-versions", baselines],
     ["calculator", script.join("\n\n")]
   ];
   let html = template;

@@ -7,7 +7,7 @@ export const localServiceLayout = {
   name: "LocalService",
   types: {
     "blob-map": {
-      name: "blobMap_", kind: "红黑树节点", heapBytes: 80,
+      name: "blobMap_", kind: "红黑树节点", size: 64, align: 8,
       probe: {header:"mmc_local_service_default.h", type:"std::_Rb_tree_node<decltype(MmcLocalServiceDefault::blobMap_)::value_type>"},
       note: "树节点内嵌 Key 和向量对象，另计 Key 字符区和向量缓冲区。",
       source: "src/memcache/csrc/local_service/mmc_local_service_default.h#L142",
