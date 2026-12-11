@@ -38,13 +38,26 @@ function modelCapabilities(p,format) {
   if(p.kind==="v41"){
     // The packed V4.1 cache is a 950DT layout in this catalog; its TP support differs from A2/A3.
     const matrixRow=p.caps[format==="packed" ? "950DT" : "A3"];
-    if(matrixRow?.tp!=null) result.tp=matrixRow.tp;
+    if(matrixRow) {
+      result.tp=matrixRow.tp;
+      result.pcp=matrixRow.pcp;
+    }
   }
   return result;
 }
 function sharedAttention(p) {return p.kind==="mla" || p.kind==="sfa";}
 function referenceTp(p) {return Math.min(maxTensorParallelSize,layouts[p.name]?.tp ?? p.tutorialTp ?? 1);}
 function pcpShardsState(p) {return ["glmHybrid","kimi","kimiSfa","qsa"].includes(p.kind);}
+function pcpSizesFor(p, tp, caps, layerwise) {
+  if (layerwise || caps.pcp === "no") return [1];
+  const sizes = parallelSizesUpTo(maxPrefillContextParallelSize);
+  if (pcpShardsState(p)) {
+    return sizes.filter(n => p.kh % (tp * n) === 0 && p.vh % (tp * n) === 0);
+  }
+  // Shared MLA/SFA uses PCP to form DCP or KVPP groups that change the stored shards.
+  if (sharedAttention(p) && (caps.dcp !== "no" || caps.kvpp !== "no")) return sizes;
+  return [1];
+}
 function parallelSizesUpTo(limit) {
   const sizes = [];
   for (let size = 1; size <= limit; size *= 2) sizes.push(size);

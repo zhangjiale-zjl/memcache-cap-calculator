@@ -77,8 +77,7 @@ function configureParallel(p,caps,read,changed) {
   const maxTp=tpSizes.at(-1);
   const paths=poolPaths(caps);
   const layerwise=paths.includes(1) && (!paths.includes(0) || Number(read("lw",0))===1);
-  const maxPcp=caps.pcp==="no" || layerwise ? 1 : maxPrefillContextParallelSize;
-  const allowKvpp=shared && caps.kvpp!=="no" && !layerwise && maxTp*maxPcp>1;
+  const allowKvpp=shared && caps.kvpp!=="no" && !layerwise && (maxTp>1 || caps.pcp!=="no");
   let wantDcp=Number(read("dcp",1));
   let kvpp=allowKvpp && wantDcp===1 && Number(read("kvpp",0))===1;
   let wantTp=Number(read("tp",referenceTp(p))),wantPcp=Number(read("pcp",1));
@@ -91,16 +90,13 @@ function configureParallel(p,caps,read,changed) {
   const ppSizes=caps.pp==="no" ? [1] : parallelSizesUpTo(p.L);
   values(fields.pp,ppSizes,read("pp",1),degree);
   fields.pp.title="主干共 "+p.L+" 层，当前模型最多可选 PP"+ppSizes.at(-1)+"。";
+  if(p.caps["300I"]?.pp==="no") fields.pp.title+=" 300I Duo 典配使用 PP1。";
   const tp=+fields.tp.value;
-  let pcpSizes=[1];
-  if(kvpp || (shared && supportsDcp)){
-    pcpSizes=parallelSizesUpTo(maxPcp);
-  }else if(pcpShardsState(p)){
-    pcpSizes=parallelSizesUpTo(maxPcp).filter(n=>p.kh%(tp*n)===0 && p.vh%(tp*n)===0);
-  }
+  const pcpSizes=pcpSizesFor(p,tp,caps,layerwise);
   values(fields.pcp,pcpSizes,wantPcp,degree);
   const pcp=+fields.pcp.value;
-  const dcps=supportsDcp && !kvpp ? dcpSizesFor(tp,pcp,sparse) : [1];
+  const standaloneKimi = p.kind === "kimi" && pcp > 1;
+  const dcps=supportsDcp && !kvpp && !standaloneKimi ? dcpSizesFor(tp,pcp,sparse) : [1];
   if(changed==="tp" && wantDcp>1 && !dcps.includes(wantDcp) && pcp===wantPcp){
     // Keep an active split on the same axis when changing TP.
     wantDcp=pcp>1 ? pcp*tp : sparse ? tp : Math.min(tp,wantDcp);
@@ -109,6 +105,7 @@ function configureParallel(p,caps,read,changed) {
   const dcp=+fields.dcp.value;
   let dcpHelp="当前模型在此布局下使用 DCP1。";
   if(kvpp) dcpHelp="KVPP 按层分片，使用 DCP1。";
+  else if(standaloneKimi) dcpHelp="Kimi-K3 的 PCP 与 DCP 联用尚待上游验证。选择 PCP1 可配置独立 DCP。";
   else if(supportsDcp){
     const rule=pcp>1 ? "联合启用时，DCP 可取 PCP 或 TP × PCP。" :
       sparse ? "PCP=1 时，稀疏 SFA 开启 DCP 需要 DCP=TP。" : "PCP=1 时，DCP 必须整除 TP。";
@@ -128,9 +125,16 @@ function configureParallel(p,caps,read,changed) {
     tpHelp+="。所选 TP 决定可用的 DCP 组合和 KVPP 分片数";
   }
   fields.tp.title=fields.tp.closest("label").title=tpHelp;
-  fields.pcp.closest("label").title=pcpShardsState(p)?"按头分片的循环状态使用 TP × PCP":
-    shared?"所选 PCP 决定联合 DCP 的可用度数。启用 KVPP 时，分片数为 TP × PCP":"同一前缀的普通 KV 块由 PCP rank 分工写入";
+  let pcpHelp="各 PCP rank 分工写入同一前缀的完整 KV 块。";
+  if(layerwise) pcpHelp="GVA Layerwise 使用 PCP1。选择非 Layerwise 可查看模型的 PCP 选项。";
+  else if(pcpShardsState(p)) pcpHelp="循环状态按 TP × PCP 分片，分片数须整除状态头数。";
+  else if(isV4(p) || p.kind==="gqa") pcpHelp="PCP 改变 Prefill 的计算和写入分工，同一前缀入池的 KV 块规格及数量相同，容量按 PCP1 估算。";
+  else if(pcpSizes.length===1) pcpHelp="当前模型的入池布局使用 PCP1。";
+  else if(shared) pcpHelp="所选 PCP 决定联合 DCP 的可用度数。启用 KVPP 时，分片数为 TP × PCP。";
+  if(caps.pcp==="experimental" && !layerwise) pcpHelp+=" 当前缓存格式采用上游实验性 PCP 配置。";
+  fields.pcp.title=fields.pcp.closest("label").title=pcpHelp;
   values(fields.kvpp,allowKvpp && dcp===1?[0,1]:[0],Number(kvpp),v=>v?"启用":"关闭");
+  fields.kvpp.closest("label").title="KVPP 适用于非混合 MLA/SFA，在非 Layerwise 路径使用 DCP1，按 TP × PCP 分配层。";
   const allowedPaths=kvpp || pcp>1 || dcp>tp ? [0] : paths;
   values(fields.lw,allowedPaths,Number(layerwise),v=>v?"GVA Layerwise":"非 Layerwise");
 }
@@ -371,6 +375,108 @@ function showLocalFsCapacity(total, {files, logicalLimit, diskBytes, notice}) {
   budgetBytes("fs-capacity-disk-limit", diskBytes, "文件系统总容量 ");
 }
 
+const donutPathLength = 100;
+const donutSegmentGap = 1.2;
+const donutTooltipMargin = 12;
+const donutComposition = part("overview").querySelector(".mc-composition");
+const donutTooltip = part("donut-tooltip");
+const overviewServices = ["meta", "local", "ubsio"].map(id => {
+  const arc = part("arc-" + id);
+  return {id, name:arc.getAttribute("aria-label"), arc, legend:part("legend-" + id)};
+});
+let hoveredBudgetTarget, focusedBudgetTarget;
+
+function positionDonutTooltip() {
+  if (donutTooltip.hidden) return;
+  const target = hoveredBudgetTarget ?? focusedBudgetTarget;
+  const anchor = (target.closest(".mc-donut") ?? target).getBoundingClientRect();
+  const composition = donutComposition.getBoundingClientRect();
+  const {width, height} = donutTooltip.getBoundingClientRect();
+  const {clientWidth, clientHeight} = document.documentElement;
+  const margin = donutTooltipMargin;
+  let left = composition.left - width - margin;
+  let top = (anchor.top + anchor.bottom - height) / 2;
+  if (left < margin) {
+    left = composition.right + margin;
+    if (left + width + margin > clientWidth) {
+      left = (composition.left + composition.right - width) / 2;
+      const spaceBelow = clientHeight - composition.bottom;
+      top = spaceBelow >= height + margin * 2 || spaceBelow > composition.top
+        ? composition.bottom + margin : composition.top - height - margin;
+    }
+  }
+  donutTooltip.style.left = Math.max(margin, Math.min(left, clientWidth - width - margin)) + "px";
+  donutTooltip.style.top = Math.max(margin, Math.min(top, clientHeight - height - margin)) + "px";
+}
+
+function renderDonutTooltip() {
+  const target = hoveredBudgetTarget ?? focusedBudgetTarget;
+  const selected = overviewServices.find(({arc, legend}) => target === arc || target === legend);
+  for (const service of overviewServices) {
+    for (const trigger of [service.arc, service.legend]) {
+      trigger.classList.toggle("is-highlighted", service === selected);
+      if (trigger === target) trigger.setAttribute("aria-describedby", donutTooltip.id);
+      else trigger.removeAttribute("aria-describedby");
+    }
+  }
+  donutComposition.toggleAttribute("data-inspecting", Boolean(selected));
+  donutTooltip.hidden = !selected;
+  if (!selected) return;
+
+  const {id, name, label, rows} = selected;
+  donutTooltip.className = "mc-donut-tooltip mc-service-" + id;
+  output("donut-tooltip-service", name);
+  output("donut-tooltip-total", label);
+  part("donut-tooltip-rows").replaceChildren(...rows.map(({label, value, exact}) => {
+    const row = document.createElement("div");
+    const term = document.createElement("dt");
+    const detail = document.createElement("dd");
+    term.textContent = label;
+    detail.className = "mc-number";
+    detail.textContent = value;
+    if (exact && exact !== value) {
+      const bytes = document.createElement("small");
+      bytes.textContent = exact;
+      detail.append(bytes);
+    }
+    row.append(term, detail);
+    return row;
+  }));
+  positionDonutTooltip();
+}
+
+for (const {arc, legend} of overviewServices) {
+  for (const trigger of [arc, legend]) {
+    trigger.addEventListener("pointerenter", () => {
+      if (!trigger.hasAttribute("data-active")) return;
+      hoveredBudgetTarget = trigger;
+      renderDonutTooltip();
+    });
+    trigger.addEventListener("pointerleave", () => {
+      if (hoveredBudgetTarget !== trigger) return;
+      hoveredBudgetTarget = null;
+      renderDonutTooltip();
+    });
+    trigger.addEventListener("focus", () => {
+      if (!trigger.hasAttribute("data-active") || !trigger.matches(":focus-visible")) return;
+      focusedBudgetTarget = trigger;
+      renderDonutTooltip();
+    });
+    trigger.addEventListener("blur", () => {
+      if (focusedBudgetTarget !== trigger) return;
+      focusedBudgetTarget = null;
+      renderDonutTooltip();
+    });
+  }
+}
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || donutTooltip.hidden) return;
+  hoveredBudgetTarget = focusedBudgetTarget = null;
+  renderDonutTooltip();
+});
+window.addEventListener("resize", positionDonutTooltip);
+window.addEventListener("scroll", positionDonutTooltip, {passive:true});
+
 function renderOverviewBudget(host, total, services, ram, wc) {
   budgetBytes("host-ram", host);
   budgetBytes("budget-total", total);
@@ -380,18 +486,43 @@ function renderOverviewBudget(host, total, services, ram, wc) {
   const ratio = host > 0n ? budgetPercent.format(Number(total) / Number(host)) : "—";
   output("metadata-ratio", "占总内存 " + ratio);
 
+  const gap = total > 0n && Object.values(services).filter(({bytes}) => bytes > 0n).length > 1 ? donutSegmentGap : 0;
   let offset = 0;
-  for (const [service, bytes] of services) {
+  for (const service of overviewServices) {
+    const {id, arc, legend} = service;
+    const {bytes, rows} = services[id];
     const share = total > 0n && bytes !== null ? Number(bytes) / Number(total) : 0;
-    const length = share * 100;
-    const arc = part("arc-" + service);
-    arc.setAttribute("stroke-dasharray", length + " 100");
-    arc.setAttribute("stroke-dashoffset", -offset);
+    const length = share * donutPathLength;
+    const trim = Math.min(gap, length / 2);
+    arc.setAttribute("stroke-dasharray", `${length - trim} ${donutPathLength}`);
+    arc.setAttribute("stroke-dashoffset", -(offset + trim / 2));
     offset += length;
-    budgetBytes("total-" + service, bytes);
-    part("share-" + service).style.width = length + "%";
-    output("percent-" + service, total === null || bytes === null ? "—" : sharePercent.format(share));
+    const percent = total === null || bytes === null ? "—" : sharePercent.format(share);
+    budgetBytes("total-" + id, bytes);
+    part("share-" + id).style.width = length + "%";
+    output("percent-" + id, percent);
+    service.label = mem(bytes) + " · " + percent;
+    service.rows = rows;
+    const active = length > 0;
+    arc.setAttribute("aria-hidden", String(!active));
+    for (const trigger of [arc, legend]) {
+      trigger.toggleAttribute("data-active", active);
+      if (active) trigger.tabIndex = 0;
+      else trigger.removeAttribute("tabindex");
+    }
   }
+  if (!hoveredBudgetTarget?.hasAttribute("data-active")) hoveredBudgetTarget = null;
+  if (!focusedBudgetTarget?.hasAttribute("data-active")) focusedBudgetTarget = null;
+  renderDonutTooltip();
+}
+
+const donutMemoryRow = (label, bytes) => ({label, value:mem(bytes), exact:fmt(bytes) + " B"});
+function serviceDonutRows(dramBytes, lowerBytes, diskBytes) {
+  const rows = [donutMemoryRow("DRAM 驻留", dramBytes)];
+  if (diskBytes !== undefined) rows.push(donutMemoryRow("LocalFS 落盘新增", diskBytes));
+  const wcBytes = BigInt(lowerBytes) - BigInt(diskBytes ?? 0);
+  if (wcBytes > 0n) rows.push(donutMemoryRow("WCache 新增", wcBytes));
+  return rows;
 }
 
 function renderOverviewWatermark(id, used, capacity) {
@@ -426,7 +557,16 @@ function renderBudget({high:dram, full:dramFull}, files, disk, wc, settings, mes
   const fsBytes=settings.fs.bytes;
   const wcBytes=settings.wc.bytes;
   const host = total !== null && ram !== null && wcBytes !== null ? ram + wcBytes + total : null;
-  renderOverviewBudget(host, total, [["meta", meta], ["local", local], ["ubsio", fsIndex]], ram, wcBytes);
+  const indexRates = disk ? files.filter((_, i) => !disk.keys || disk.counts[i]).map(file => file.index) : [];
+  renderOverviewBudget(host, total, {
+    meta:{bytes:meta, rows:ready ? serviceDonutRows(dram.meta, lower.extraMeta, disk?.extraMeta) : []},
+    local:{bytes:local, rows:ready ? serviceDonutRows(dram.local, lower.extraLocal, disk?.extraLocal) : []},
+    ubsio:{bytes:fsIndex, rows:disk ? [
+      {label:"高水位落盘 Key", value:fmt(disk.keys) + " Key"},
+      {label:"单文件索引", value:rangeLabel(indexRates, fmt) + " B/Key"},
+      donutMemoryRow("文件索引合计", fsIndex)
+    ] : []}
+  }, ram, wcBytes);
   const dBlob=dram ? files.reduce((n,f)=>n+BigInt(f.dramKeys)*BigInt(f.value),0n) : null;
   const fBlob=disk ? files.reduce((n,f,i)=>n+BigInt(disk.counts[i])*BigInt(f.value),0n) : null;
   renderOverviewWatermark("dram", dBlob, ram);
@@ -596,7 +736,7 @@ function render(){
   const dataset = readDataset();
   const settings = {dram, datasetBlocks:null, ...readStorageSettings()};
   const p=profiles.get(fields.model.value),t=topo();
-  const groupContext=p.name+" · TP "+t.tp+" · PP "+t.pp;
+  const groupContext=p.name+" · TP "+t.tp+" · PP "+t.pp+" · PCP "+t.pcp+" · DCP "+t.dcp;
   output("group-context",groupContext);
   const measured=lookupMeasure(p,t);
   const actual=measured && t.T===32768 && (!stateful(p)||t.checkpoints===(measured.cp||4));

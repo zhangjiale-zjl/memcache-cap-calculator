@@ -154,12 +154,23 @@
       <h3 id="mc-share-heading">元数据内存构成</h3>
       <div class="mc-composition">
         <figure class="mc-donut">
-          <svg viewBox="0 0 120 120" fill="none" stroke-width="14" aria-hidden="true" focusable="false">
-            <circle cx="60" cy="60" r="44" stroke="#e9f0f6"/>
-            <g transform="rotate(-90 60 60)">
-              <circle id="mc-arc-meta" class="mc-donut-arc mc-service-meta" cx="60" cy="60" r="44" pathLength="100" stroke-dasharray="0 100"/>
-              <circle id="mc-arc-local" class="mc-donut-arc mc-service-local" cx="60" cy="60" r="44" pathLength="100" stroke-dasharray="0 100"/>
-              <circle id="mc-arc-ubsio" class="mc-donut-arc mc-service-ubsio" cx="60" cy="60" r="44" pathLength="100" stroke-dasharray="0 100" data-fs-only/>
+          <svg viewBox="0 0 136 136" fill="none" stroke-width="14" role="group" aria-labelledby="mc-share-heading">
+            <defs>
+              <linearGradient id="mc-donut-meta-gradient" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop stop-color="#2862a4"/><stop offset="1" stop-color="#438fe0"/>
+              </linearGradient>
+              <linearGradient id="mc-donut-local-gradient" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop stop-color="#087c71"/><stop offset="1" stop-color="#38c2a1"/>
+              </linearGradient>
+              <linearGradient id="mc-donut-ubsio-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop stop-color="#c77320"/><stop offset="1" stop-color="#f5b74f"/>
+              </linearGradient>
+            </defs>
+            <circle cx="68" cy="68" r="44" class="mc-donut-track" aria-hidden="true"/>
+            <g transform="rotate(-90 68 68)">
+              <circle id="mc-arc-meta" class="mc-donut-arc mc-service-meta" cx="68" cy="68" r="44" pathLength="100" stroke="url(#mc-donut-meta-gradient)" stroke-dasharray="0 100" role="img" aria-label="MetaService"/>
+              <circle id="mc-arc-local" class="mc-donut-arc mc-service-local" cx="68" cy="68" r="44" pathLength="100" stroke="url(#mc-donut-local-gradient)" stroke-dasharray="0 100" role="img" aria-label="LocalService"/>
+              <circle id="mc-arc-ubsio" class="mc-donut-arc mc-service-ubsio" cx="68" cy="68" r="44" pathLength="100" stroke="url(#mc-donut-ubsio-gradient)" stroke-dasharray="0 100" role="img" aria-label="UBSIO LocalFS" data-fs-only/>
             </g>
           </svg>
           <figcaption class="mc-donut-center">
@@ -168,22 +179,29 @@
           </figcaption>
         </figure>
         <dl class="mc-console-breakdown">
-          <div class="mc-service-meta">
+          <div id="mc-legend-meta" class="mc-service-meta">
             <dt>MetaService</dt>
             <dd><output id="mc-total-meta" aria-label="MetaService 元数据">—</output><span id="mc-percent-meta" class="mc-share-percent">—</span></dd>
             <dd class="mc-share-track" aria-hidden="true"><i id="mc-share-meta"></i></dd>
           </div>
-          <div class="mc-service-local">
+          <div id="mc-legend-local" class="mc-service-local">
             <dt>LocalService</dt>
             <dd><output id="mc-total-local" aria-label="LocalService 元数据">—</output><span id="mc-percent-local" class="mc-share-percent">—</span></dd>
             <dd class="mc-share-track" aria-hidden="true"><i id="mc-share-local"></i></dd>
           </div>
-          <div class="mc-service-ubsio" data-fs-only>
-            <dt title="LocalFS 文件索引">UBSIO</dt>
+          <div id="mc-legend-ubsio" class="mc-service-ubsio" data-fs-only>
+            <dt>UBSIO</dt>
             <dd><output id="mc-total-ubsio" aria-label="UBSIO LocalFS 文件索引">—</output><span id="mc-percent-ubsio" class="mc-share-percent">—</span></dd>
             <dd class="mc-share-track" aria-hidden="true"><i id="mc-share-ubsio"></i></dd>
           </div>
         </dl>
+      </div>
+      <div id="mc-donut-tooltip" class="mc-donut-tooltip" role="tooltip" hidden>
+        <div class="mc-donut-tooltip-heading">
+          <strong id="mc-donut-tooltip-service"></strong>
+          <span id="mc-donut-tooltip-total" class="mc-number"></span>
+        </div>
+        <dl id="mc-donut-tooltip-rows" class="mc-donut-tooltip-rows"></dl>
       </div>
       <p id="mc-summary-notice" hidden></p>
     </section>

@@ -5,6 +5,7 @@ import {join, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {assembleV2} from "../scripts/build-v2.mjs";
 import {versions, defaultVersionId} from "../src/metadata/index.mjs";
+import {exerciseParallelControls} from "./parallel-controls.mjs";
 
 const [browser, scratch] = process.argv.slice(2);
 if (!browser || !scratch) throw new Error("node tests/offline-v2.mjs CHROME_EXECUTABLE SCRATCH_DIRECTORY");
@@ -16,7 +17,7 @@ await mkdir(scratch, {recursive:true});
 const work = await mkdtemp(join(resolve(scratch), "offline-"));
 
 // This module runs after the real calculator boot in a file:// document.
-function exercisePage(testLargeCapacities) {
+function exercisePage(testLargeCapacities, parallel) {
   const q = id => document.getElementById("mc-" + id), fields = q("form").elements;
   const reportCell = element => ({label:element.textContent, bytes:element.title.replace(/[^\d]/g, "")});
   const report = id => reportCell(q(id));
@@ -48,7 +49,7 @@ function exercisePage(testLargeCapacities) {
         blob:report("cap-" + name + "-blob"), capacity:report("cap-" + name + "-configured")};
     })
   });
-  const result = {normal:budgets(), ubsioIndex:report("total-ubsio"), fsIndex:report("fs-index"),
+  const result = {parallel, normal:budgets(), ubsioIndex:report("total-ubsio"), fsIndex:report("fs-index"),
     overviewStorage:overviewStorage(),
     ubsioShare:parseFloat(q("share-ubsio").style.width), metaEquation:q("equation-meta").textContent,
     localEquation:q("equation-local").textContent,
@@ -430,7 +431,8 @@ async function variant(name, module, edit, version = defaultVersionId, query = "
   await cp(join(project,"licenses"),join(root,"licenses"),{recursive:true});
   if (edit) await appendFile(join(root,"src/metadata/versions",version,module+".mjs"),"\n"+edit+"\n");
   const html = await assembleV2(root);
-  const run = "<script type=\"module\">(" + exercisePage.toString() + ")(" + (name === "reference") + ");</script>";
+  const parallel = name === "reference" ? "(" + exerciseParallelControls.toString() + ")()" : "null";
+  const run = "<script type=\"module\">(" + exercisePage.toString() + ")(" + (name === "reference") + "," + parallel + ");</script>";
   const file = join(root,"calculator.html");
   await writeFile(file,html.replace("</body>",()=>run+"\n</body>"));
   const initialHash = name === "grow-pending" ? "#mc-fs-observation" : "";
@@ -450,6 +452,8 @@ const reference=await variant("reference");
 assert.deepEqual(reference.hiddenModels, ["Qwen3.5-27B", "Qwen3.5-397B-A17B", "Qwen3.6-27B", "Qwen3.6-35B-A3B"]);
 assert.deepEqual(reference.emptyPoolResults, []);
 assert.deepEqual(reference.datasetForm,{labels:["序列长度","复用间隔","前缀复用率","请求总数"], columns:4});
+assert.deepEqual(reference.parallel.failures,[]);
+console.log("Verified parallel controls for " + reference.parallel.models + " models with " + reference.parallel.selections + " selections.");
 assert.deepEqual(reference.ubsioIndex,{label:"1.572 MiB", bytes:"1648194"});
 assert.deepEqual(reference.ubsioIndex,reference.fsIndex);
 assert.equal(reference.normal.metadata,8656230);
@@ -460,7 +464,7 @@ assert.deepEqual(reference.capacitySections,["DIV", "DIV"]);
 assert.deepEqual(reference.overviewLayout, {
   bands:[["mc-console-totals", "0px"], ["mc-kv-summary", "1px"], ["mc-service-split", "1px"], ["mc-utilization", "1px"]],
   stretched:true, background:"rgb(255, 255, 255)", headings:["单 Key", "单序列", "总序列"],
-  equalColumns:true, donut:["http://www.w3.org/2000/svg", 96, 96], hiddenMetrics:true
+  equalColumns:true, donut:["http://www.w3.org/2000/svg", 108, 108], hiddenMetrics:true
 });
 assert.deepEqual(reference.capacityColumns,["存储层", "介质", "配置容量", "淘汰高水位", "高水位物理 Key", "池满物理 Key", "高水位 KV Blob"]);
 assert.deepEqual(reference.capacityMedia,["DRAM", "LocalFS"]);
@@ -611,6 +615,8 @@ function assertOverviewStorage(overview, budget, pools, hasLocalFs) {
   assert.equal(overview.ratio,"占总内存 " + budgetFormat.format(budget.metadata / budget.host));
   assert.equal(overview.total.bytes,String(budget.metadata));
   assert.deepEqual(overview.services.map(service => service.name),["MetaService", "LocalService", "UBSIO"]);
+  const pathLength = 100, segmentGap = 1.2, tolerance = 0.0001;
+  const gap = [budget.meta, budget.local, budget.ubsio].filter(bytes => bytes > 0).length > 1 ? segmentGap : 0;
   let offset = 0;
   for (const [index, name] of ["meta", "local", "ubsio"].entries()) {
     const service = overview.services[index];
@@ -621,12 +627,14 @@ function assertOverviewStorage(overview, budget, pools, hasLocalFs) {
     assert.equal(service.size.bytes,shown ? String(budget[name]) : "");
     assert.equal(service.percent,shown ? shareFormat.format(ratio) : "—");
     if (shown) assert.equal(service.height,"3px");
-    assert.ok(Math.abs(service.length - ratio * 100) < 0.0001);
-    assert.ok(Math.abs(service.fill - service.length) < 0.0001);
-    assert.ok(Math.abs(service.offset + offset) < 0.0001);
-    offset += service.length;
+    const length = ratio * pathLength;
+    const trim = Math.min(gap, length / 2);
+    assert.ok(Math.abs(service.length - (length - trim)) < tolerance);
+    assert.ok(Math.abs(service.fill - length) < tolerance);
+    assert.ok(Math.abs(service.offset + offset + trim / 2) < tolerance);
+    offset += length;
   }
-  assert.ok(Math.abs(offset - 100) < 0.0001);
+  assert.ok(Math.abs(offset - pathLength) < tolerance);
   assert.deepEqual(overview.utilization.map(pool => pool.name),["DRAM 池", "LocalFS"]);
   for (const [index, pool] of overview.utilization.entries()) {
     const shown = index === 0 || hasLocalFs;

@@ -5,6 +5,7 @@ import {createBudgetAbi, compileOwnership, distributeStorageKeys} from "../src/m
 import {versions, defaultVersionId} from "../src/metadata/index.mjs";
 import {createMemcacheBudget} from "../src/metadata/memcache/budget.mjs";
 import {createDramPoolBudget} from "../src/metadata/memcache/pool.mjs";
+import {align, layouts, makeGroups} from "../src/kv-cache/layout.mjs";
 import {datasetBlocksPerShard, maxPrefixPercent} from "../src/kv-cache/dataset.mjs";
 import {createLocalFsBudget} from "../src/metadata/ubsio/localfs.mjs";
 import {createWCacheBudget} from "../src/metadata/ubsio/wcache.mjs";
@@ -134,6 +135,25 @@ test("数据集只复用完整共享块、保留滑窗与共享前缀内的检�
   assert.deepEqual(at(90),[18,6,6]);
   assert.deepEqual(at(maxPrefixPercent),[16,4,4]);
   assert.deepEqual(at(maxPrefixPercent, requestCount+1),at(0));
+});
+
+test("V4-Flash 非 Layerwise 的 PCP 副本共用入池 Key 和分配规格", async () => {
+  const catalog = JSON.parse(await readFile(new URL("../src/kv-cache/models.json", import.meta.url)));
+  const {priceGroups} = createDramPoolBudget(memory().budget, align);
+  for (const name of ["DeepSeek-V4-Flash", "DeepSeek-V4-Flash-0731"]) {
+    const model = catalog.find(p => p.name === name);
+    for (const draft of [null, model.speculative]) {
+      const topology = {tp:8, pp:1, dcp:1, lw:0, kvpp:0, T:32768, block:128, dtype:"bf16", idx:"int8",
+        draft, method:draft?.method ?? "none", k:draft?.tokens ?? 0};
+      const groupsAt = pcp => {
+        const t = {...topology, pcp};
+        return priceGroups(layouts[name]?.model ?? name, t, makeGroups(model,t));
+      };
+      const baseline = groupsAt(1);
+      assert.ok(baseline.some(group => group.count > 0));
+      assert.deepEqual(groupsAt(8), baseline);
+    }
+  }
 });
 
 test("ABI、短字符串以及单次分配的档位", () => {
