@@ -223,9 +223,16 @@
   </section>
 </div>
 <section id="mc-group-detail" class="mc-popover mc-group-popover" popover="auto" role="dialog" aria-labelledby="mc-group-heading">
-          <div class="mc-group-head">
-      <div><h2 id="mc-group-heading">各 stage 与缓存组</h2><p class="mc-secondary"><span id="mc-group-context"></span><span id="mc-chunk-keys"></span></p></div>
-      <button class="mc-group-close" type="button" popovertarget="mc-group-detail" popovertargetaction="hide" aria-label="关闭分组明细">关闭</button>
+    <div class="mc-group-head">
+      <h2 id="mc-group-heading">各 stage 与缓存组</h2>
+      <p class="mc-secondary"><span id="mc-group-context"></span><span id="mc-chunk-keys"></span></p>
+      <div class="mc-group-actions">
+        <div id="mc-group-units" class="mc-unit-selector" role="group" aria-label="容量单位">
+          <button id="mc-group-auto" type="button" aria-pressed="true" aria-controls="mc-groups">自动</button>
+          <button id="mc-group-bytes" type="button" aria-pressed="false" aria-controls="mc-groups">字节</button>
+        </div>
+        <button class="mc-group-close" type="button" popovertarget="mc-group-detail" popovertargetaction="hide" aria-label="关闭分组明细">关闭</button>
+      </div>
     </div>
     <p id="mc-group-empty" class="mc-secondary" hidden></p>
           <div class="mc-table-wrap">

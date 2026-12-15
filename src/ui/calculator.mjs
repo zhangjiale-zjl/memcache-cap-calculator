@@ -268,6 +268,36 @@ function configureModel(p) {
 function tableRow(parent,values){
   const row=document.createElement("tr");values.forEach((val,i)=>{const cell=document.createElement(i?"td":"th");if(!i)cell.scope="row";cell.textContent=val;row.appendChild(cell);});parent.appendChild(row);
 }
+const groupAuto = part("group-auto"), groupBytes = part("group-bytes");
+function renderGroupSizes() {
+  const showBytes = groupBytes.getAttribute("aria-pressed") === "true";
+  const rows = part("groups").rows;
+  function setSize(cell, bytes) {
+    cell.title = fmt(bytes) + " B";
+    cell.textContent = showBytes ? cell.title : mem(bytes);
+  }
+  activeGroups.forEach((group, index) => {
+    const [, , valueCell, allocationCell] = rows[index].cells;
+    setSize(valueCell, group.net);
+    setSize(allocationCell, group.alloc);
+  });
+}
+function selectGroupUnit(button) {
+  if (button.getAttribute("aria-pressed") === "true") return;
+  groupAuto.setAttribute("aria-pressed", String(button === groupAuto));
+  groupBytes.setAttribute("aria-pressed", String(button === groupBytes));
+  renderGroupSizes();
+}
+for (const button of [groupAuto, groupBytes]) {
+  button.addEventListener("click", () => selectGroupUnit(button));
+}
+part("group-units").addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  const button = event.key === "ArrowRight" ? groupBytes : groupAuto;
+  selectGroupUnit(button);
+  button.focus();
+});
 function showKeySample(){
   const g=activeGroups[+part("key-sample-group").value]||activeGroups[0], v=g?.variants[0];
   output("key-sample",v?.key||"—");output("key-sample-size",v?"字符串 "+v.length+" B · 单份堆块 "+v.storage+" B":"—");
@@ -824,11 +854,9 @@ function render(){
     output("summary-notice",notice);
     const tbody=part("groups");tbody.replaceChildren();part("group-empty").hidden=true;
     groups.forEach((g,i)=>{
-      tableRow(tbody,["PP"+g.stage+" · 组"+g.id+" "+g.label,fmt(g.span)+" token",mem(g.net),mem(g.alloc),v?fmt(v.nums[i]):"—"]);
-      const row=tbody.lastElementChild;
-      row.cells[2].title=fmt(g.net)+" B";
-      row.cells[3].title=fmt(g.alloc)+" B";
+      tableRow(tbody,["PP"+g.stage+" · 组"+g.id+" "+g.label,fmt(g.span)+" token","","",v?fmt(v.nums[i]):"—"]);
     });
+    renderGroupSizes();
     output("announce",notice || (v?"高水位 "+fmt(v.keys)+" 个物理 Key。":err.textContent));
     if(estimates&&!actual){
       const draftNote=t.draft?.type==="external"?"配套草稿按配套草稿的精度、分片和保留窗口计入末 stage。":"";

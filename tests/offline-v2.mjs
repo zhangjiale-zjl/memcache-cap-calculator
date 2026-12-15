@@ -195,6 +195,25 @@ function exercisePage(testLargeCapacities, parallel) {
   stageButton.click();
   const stagesOpen = stageDialog.matches(":popover-open");
   result.stageGroups = stageCells();
+  const autoUnit = q("group-auto"), byteUnit = q("group-bytes");
+  const unitState = () => [...q("group-units").querySelectorAll('button[aria-pressed="true"]')].map(b => b.textContent);
+  const initialUnit = unitState(), initialBudget = budgets();
+  byteUnit.click();
+  result.stageBytes = {
+    initialUnit, pressed:unitState(), sizes:stageCells(),
+    visible:visible(autoUnit) && visible(byteUnit) && stageDialog.matches(":popover-open"),
+    fits:stageDialog.scrollWidth <= stageDialog.clientWidth,
+    sameBudget:JSON.stringify(initialBudget) === JSON.stringify(budgets())
+  };
+  byteUnit.click();
+  result.stageBytes.reselected = unitState();
+  autoUnit.click();
+  result.stageBytes.restored = {pressed:unitState(), sizes:stageCells()};
+  autoUnit.focus();
+  result.stageBytes.arrows = ["ArrowRight", "ArrowLeft"].map(key => {
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles:true, cancelable:true}));
+    return {pressed:unitState(), focus:document.activeElement.id};
+  });
   stageDialog.querySelector('[popovertargetaction="hide"]').click();
   result.stageAction = {rightAligned, background:stageStyle.backgroundColor, outline:stageStyle.borderTopWidth,
     opened:stagesOpen, closed:!stageDialog.matches(":popover-open")};
@@ -381,6 +400,14 @@ function exercisePage(testLargeCapacities, parallel) {
   modelChange("model", "GLM-5.1");
   modelChange("tp", "4");
   modelChange("pp", "2");
+  if (testLargeCapacities) {
+    stageButton.click();
+    byteUnit.click();
+    setCapacity("block", "1");
+    result.stageBytesAfterResize = stageCells();
+    autoUnit.click();
+    stageDialog.querySelector('[popovertargetaction="hide"]').click();
+  }
   for (const [name, value] of Object.entries({dram:"112", wcCapacity:"48", fsCapacity:"120", low:"66",
     high:"88", block:"256", sequence:"16K", requestCount:"7", reuseInterval:"3", prefixPercent:"48"})) {
     setCapacity(name, value);
@@ -488,6 +515,18 @@ assertDcp(reference.dcp);
 const groupSizes = [["128 KiB", "131,072 B"], ["16 MiB", "16,777,216 B"], ["1 GiB", "1,073,741,824 B"]];
 assert.deepEqual(reference.adaptiveGroupSizes, groupSizes.map(([label, title]) => [[{label, title}, {label, title}]]));
 assert.deepEqual(reference.stageGroups, reference.adaptiveGroupSizes[1]);
+const exactSize = {label:"16,777,216 B", title:"16,777,216 B"};
+assert.deepEqual(reference.stageBytes, {
+  initialUnit:["自动"], pressed:["字节"], sizes:[[exactSize, exactSize]], visible:true, fits:true, sameBudget:true,
+  reselected:["字节"], restored:{pressed:["自动"], sizes:reference.stageGroups},
+  arrows:[{pressed:["字节"], focus:"mc-group-bytes"}, {pressed:["自动"], focus:"mc-group-auto"}]
+});
+assert.equal(reference.stageBytesAfterResize.length, 2);
+assert.ok(reference.stageBytesAfterResize.some(([value, allocation]) => value.label !== allocation.label));
+for (const cell of reference.stageBytesAfterResize.flat()) {
+  assert.match(cell.label, /^[\d,]+ B$/);
+  assert.equal(cell.label, cell.title);
+}
 assert.deepEqual(reference.fullDetailKeys,[4096,5759]);
 assert.deepEqual([reference.normal.dramFullKeys,reference.normal.fsFullKeys],reference.fullDetailKeys);
 assert.deepEqual(reference.defaultSequence,{count:"1", landingKeys:"512"});
@@ -813,6 +852,7 @@ const pending=await variant("grow-pending","wcache",'wcacheLayout.types.sliceRef
 assert.equal(pending.datasetForm.columns,2);
 assert.deepEqual(pending.formulaBoot, tabState(2));
 assert.deepEqual(pending.stageAction,reference.stageAction);
+assert.deepEqual(pending.stageBytes,reference.stageBytes);
 assert.equal(pending.metaLayout.columns, 1);
 assert.equal(pending.metaLayout.tabColumns, 2);
 assert.equal(pending.fsFile.rowLayout, "grid");

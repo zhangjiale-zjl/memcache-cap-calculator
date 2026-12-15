@@ -652,7 +652,6 @@ body { margin: 0; min-height: 100vh; }
   #mc-app .mc-console-breakdown > div {grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding-inline:3px}
   #mc-app .mc-console-breakdown dd:not(.mc-share-track) {grid-template-columns:minmax(0,1fr);gap:1px}
 }
-#mc-app .mc-group-close {font-family:inherit;font-size:13px;line-height:1.25;font-weight:650;cursor:pointer}
 #mc-app #mc-group-detail {
   position:fixed;position-anchor:auto;position-area:none;position-try-fallbacks:none;inset:0;margin:auto;
   width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:fit-content;max-height:80dvh;
@@ -660,10 +659,25 @@ body { margin: 0; min-height: 100vh; }
   box-shadow:var(--mc-popover-shadow);background:var(--paper);color:var(--mc-ink);
 }
 #mc-app #mc-group-detail::backdrop {background:#14334845}
-#mc-app .mc-group-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+#mc-app .mc-group-head {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;margin-bottom:10px}
 #mc-app .mc-group-head h2 {margin:0;font-size:17px}
-#mc-app .mc-group-close {flex:none;white-space:nowrap;border:1px solid var(--mc-surface-edge);border-radius:7px;color:var(--desk-accent);background:var(--paper);padding:5px 10px}
+#mc-app .mc-group-actions {grid-column:2;grid-row:1 / 3;display:flex;align-items:center;gap:14px}
+#mc-app .mc-group-actions button {
+  font-family:inherit;font-size:13px;line-height:1.25;font-weight:650;cursor:pointer;
+  white-space:nowrap;border-radius:7px;
+}
+#mc-app .mc-group-close {border:1px solid var(--mc-surface-edge);color:var(--desk-accent);background:var(--paper);padding:5px 10px}
 #mc-app .mc-group-close:hover {background:#f5f9fd;border-color:var(--mc-raised-edge)}
+#mc-app .mc-unit-selector {display:inline-flex;gap:1px;padding:3px;border-radius:8px;background:#ecf2f7}
+#mc-app .mc-unit-selector button {
+  padding:4px 11px;border:0;border-radius:6px;background:transparent;color:var(--mute);
+  font-size:12px;font-weight:600;line-height:16px;
+}
+#mc-app .mc-unit-selector button:hover {color:var(--mc-accent)}
+#mc-app .mc-unit-selector button[aria-pressed="true"] {
+  color:#1f5e99;background:var(--paper);box-shadow:0 1px 3px #243d5824,0 0 0 1px #243d5805;
+}
+#mc-app .mc-unit-selector button:focus-visible {outline-offset:0}
 #mc-app .mc-detail-area {margin:12px 0}
 @media(max-width:1060px) {
   #mc-app .mc-console {grid-template-columns:minmax(0,1fr) clamp(312px,37%,380px);gap:9px}
@@ -682,15 +696,24 @@ body { margin: 0; min-height: 100vh; }
   #mc-app .mc-console {display:flex;flex-direction:column;gap:7px}
   #mc-app .mc-console-result {order:-1;padding-inline:14px}
   #mc-app .mc-stage-action {min-height:32px;font-size:12px}
+  #mc-app .mc-group-head .mc-secondary {grid-column:1 / -1}
+  #mc-app .mc-group-actions {grid-row:1;gap:8px}
+  #mc-app .mc-unit-selector button {padding-inline:8px}
+  #mc-app .mc-group-actions .mc-group-close {padding:6px 8px;font-size:12px}
   #mc-app :is(.mc-capacity,.mc-group-popover) table {table-layout:fixed;font-size:clamp(10px,2.8vw,12px)}
   #mc-app :is(.mc-capacity,.mc-group-popover) :is(th,td) {
     min-inline-size:0;padding-inline:3px;white-space:normal;overflow-wrap:anywhere;
   }
   #mc-app .mc-capacity thead th:first-child {width:19%}
   #mc-app .mc-capacity thead th:nth-child(2) {width:14%}
-  #mc-app .mc-group-popover thead th:first-child {width:24%}
+  #mc-app .mc-group-popover thead th:first-child {width:24%;min-inline-size:5em}
+  #mc-app .mc-group-popover tbody th {min-inline-size:0}
   #mc-app .mc-group-popover thead th:nth-child(2) {width:15%}
+  #mc-app .mc-group-popover thead th:is(:nth-child(2),:last-child) {min-inline-size:4em}
   #mc-app .mc-group-popover thead th:nth-child(3),#mc-app .mc-group-popover thead th:nth-child(4) {width:21%}
+  #mc-app .mc-group-popover:has(#mc-group-bytes[aria-pressed="true"]) table {table-layout:auto}
+  #mc-app .mc-group-popover:has(#mc-group-bytes[aria-pressed="true"]) thead th {width:auto}
+  #mc-app .mc-group-popover:has(#mc-group-bytes[aria-pressed="true"]) td[title] {white-space:nowrap}
   #mc-app .mc-console-controls {padding:9px 11px}
   #mc-app .mc-console #mc-form {gap:6px}
 
@@ -720,6 +743,12 @@ body { margin: 0; min-height: 100vh; }
   #mc-app .mc-identity h1 {gap:4px;font-size:14px}
   #mc-app .mc-console {gap:5px}
   #mc-app .mc-console #mc-form {gap:4px}
+  #mc-app #mc-group-detail {padding-inline:10px}
+  #mc-app .mc-group-popover :is(th,td) {padding-inline:2px}
+  #mc-app .mc-group-head {column-gap:6px}
+  #mc-app .mc-group-head h2 {font-size:15px}
+  #mc-app .mc-group-actions {gap:6px}
+  #mc-app .mc-unit-selector button {padding-inline:6px}
 }
 #mc-app #mc-group-detail:popover-open {display:flex;flex-direction:column}
 #mc-app #mc-group-detail .mc-table-wrap {min-height:0;overflow:auto}
