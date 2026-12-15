@@ -10,13 +10,24 @@ export const localServiceLayout = {
       name: "blobMap_", kind: "红黑树节点", size: 64, align: 8,
       probe: {header:"mmc_local_service_default.h", type:"std::_Rb_tree_node<decltype(MmcLocalServiceDefault::blobMap_)::value_type>"},
       note: "树节点内嵌 Key 和向量对象，另计 Key 字符区和向量缓冲区。",
-      source: "src/memcache/csrc/local_service/mmc_local_service_default.h#L142",
-      declaration: "std::map<std::string, std::vector<MmcMemBlobDesc>> blobMap_;"
+      source: "src/memcache/csrc/local_service/mmc_local_service_default.h#L171",
+      declaration: "using BlobBackupMap = std::map<std::string, std::vector<LocalBlobBackup>>;\nBlobBackupMap blobMap_;"
+    },
+    "local-backup": {
+      name: "LocalBlobBackup",
+      note: "每个副本含描述符和会话字符串对象。普通写入按空会话计，DRAM 淘汰后向量保留双槽。",
+      related: [["备份插入与删除", "src/memcache/csrc/local_service/mmc_local_service_default.cpp#L678"]],
+      probe: {header:"mmc_local_service_default.h", type:"LocalBlobBackup"},
+      members: [{name:"desc", type:"mem-blob-desc"}, {name:"sessionId", type:"string"}],
+      source: "src/memcache/csrc/local_service/mmc_local_service_default.h#L39",
+      declaration: `struct LocalBlobBackup {
+    MmcMemBlobDesc desc;
+    std::string sessionId;
+};`
     },
     "mem-blob-desc": {
       name: "MmcMemBlobDesc", size: 40, align: 8,
       probe: {header:"mmc_blob_common.h", type:"MmcMemBlobDesc"},
-      note: "同一 Key 的描述符共用一个向量缓冲区，DRAM 淘汰后沿用既有容量。",
       source: "src/memcache/csrc/entities/mmc_blob_common.h#L26",
       declaration: `struct MmcMemBlobDesc {
     uint64_t size_ = 0;
@@ -31,6 +42,6 @@ export const localServiceLayout = {
   },
   allocations: [
     {type: "blob-map", owners: localKey, keyCopies: 1},
-    {type: "mem-blob-desc", owners: localKey, capacity: {dram: 1, shared: 2, backend: 2}}
+    {type: "local-backup", owners: localKey, capacity: {dram: 1, shared: 2, backend: 2}}
   ]
 };

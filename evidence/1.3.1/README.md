@@ -8,7 +8,7 @@
 | [MemCache x86-64 布局](memcache-9922c255-x86_64-abi0.layout) | 在 Linux x86-64 上运行发布标签的布局探针，glibc 2.43，ABI 0 |
 | [UBSIO x86-64 布局](ubsio-ac248552-x86_64-abi1.layout) | 在 Linux x86-64 上运行分支提交的布局探针，glibc 2.43，ABI 1 |
 
-AArch64 使用两个提交各自的真实头文件，并与[同工具链编译的 11 月 24 日基线](../latest/memcache-409a63d3-aarch64-abi0.sizeof)对照。复核时可在生成的 MemCache 探针末尾加入以下全局声明，使用目标编译器、原有头文件路径、`-D_GLIBCXX_USE_CXX11_ABI=0 -fno-access-control -S` 编译。汇编中各符号的 `.size` 即对应结构体的字节数。
+AArch64 使用发布标签的真实头文件。复核时可在生成的 MemCache 探针末尾加入以下全局声明，使用目标编译器、原有头文件路径、`-D_GLIBCXX_USE_CXX11_ABI=0 -fno-access-control -S` 编译。汇编中各符号的 `.size` 即对应结构体的字节数。
 
 ```cpp
 using namespace ock::mmc;

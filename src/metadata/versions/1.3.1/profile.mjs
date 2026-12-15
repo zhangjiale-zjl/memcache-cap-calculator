@@ -17,6 +17,7 @@ export const memcacheProfile = {
 
 export const ubsioProfile = {
   source: "https://gitcode.com/openeuler/ubs-io",
+  maxKeyBytes: 255,
   revision: "ac2485528f6a33e7ad579ad3cbc0234b4c151a74",
   sourceTree: "f6dd32c37bd656b912f2451b0d79a70575a711a1",
   abi: "x86-64 · libstdc++ ABI 1 · glibc 2.43",

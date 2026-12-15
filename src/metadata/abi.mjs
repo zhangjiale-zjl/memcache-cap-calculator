@@ -20,7 +20,7 @@ export function compileOwnership(layout, abi) {
   const {pointer, stringObject} = abi.profile;
   const primitives = {
     pointer: {size: pointer, align: pointer}, string: {size: stringObject, align: pointer},
-    u32: {size: 4, align: 4}, u64: {size: 8, align: 8}
+    u16: {size: 2, align: 2}, u32: {size: 4, align: 4}, u64: {size: 8, align: 8}
   };
   const sizes = new Map(), visiting = new Set();
   function integer(value, field, minimum = 0) {

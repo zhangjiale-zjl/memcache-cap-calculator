@@ -107,15 +107,19 @@ function populateStructureRows(body, model, owner) {
       size !== undefined ? "sizeof " + size + " B" : ""].filter(Boolean).join(" · ");
     if (note.textContent) th.append(note);
     tr.insertCell().textContent = cost;
-    for (const member of type.members ?? []) {
-      if (!Object.hasOwn(model.layout.types, member.type) || seen.has(member.type)) continue;
-      seen.add(member.type);
-      addStructure(member.type, "计入外层", seen, name);
+    const embedded = type.embedded ?? type.members?.map(member => member.type) ?? [];
+    for (const child of embedded) {
+      if (!Object.hasOwn(model.layout.types, child) || seen.has(child)) continue;
+      seen.add(child);
+      addStructure(child, "计入外层", seen, name);
     }
   }
   for (const row of budget.rows) {
     const text = formatCost(row, row.allowance === budget.allowance);
     addStructure(row.id, text + (row.strings || row.allowance ? "" : " B"), new Set([row.id]));
+  }
+  for (const row of model.scenario("readWait").rows) {
+    addStructure(row.id, "等待期间 " + row.fixed + " B", new Set([row.id]));
   }
 }
 
@@ -133,8 +137,8 @@ export function renderMetadataBasis(doc, meta, local, fs, {observations}) {
   for (const link of doc.querySelectorAll("[data-memcache-source]")) {
     link.href = sourceUrl(profile, link.dataset.memcacheSource + "#L" + profile.sourceLines[link.dataset.location]);
   }
-  set("meta-profile", profile.abi + "。按单副本、写入完成且租约已释放时的常驻堆块计算。每条活跃租约另占 " +
-    meta.bytes(meta.scenario("activeLease")) + " B。");
+  const leaseNote = meta.layout.leaseNote ?? "每条活跃租约另占 " + meta.bytes(meta.scenario("activeLease")) + " B。";
+  set("meta-profile", profile.abi + "。按单副本、写入完成且租约已释放时的常驻堆块计算。" + leaseNote);
   const keyOverhead = profile.stringPrefix + 1 + profile.mallocHeader;
   set("term-storage", "一份 Key 字符区含 " + profile.stringPrefix + " B 字符串头、1 B 终止符和 " +
     profile.mallocHeader + " B 分配器开销，按 " + profile.alignment + " B 对齐。");
@@ -159,12 +163,18 @@ export function renderMetadataBasis(doc, meta, local, fs, {observations}) {
   fixedNote("mem-fixed-note", [meta, local]);
   fixedNote("fs-fixed-note", [fs.model]);
 
-  const rpc = observations.memcacheRpc;
-  set("mem-observation", rpc ? "提交 " + rpc.revision.slice(0,8) + " 的 RPC 实测，Key 长 " + rpc.keyLength +
-    " B、Value 长 " + rpc.valueBytes + " B。进程堆增量为 MetaService " + rpc.metaHeapBytesPerKey +
-    " B/Key、LocalService " + rpc.localHeapBytesPerKey + " B/Key。当前结构预算分别为 " +
-    meta.bytes(meta.scenario("dram"), rpc.keyLength) + " 和 " + local.bytes(local.scenario("dram"), rpc.keyLength) + " B/Key。" :
-    "本版本的 MemCache RPC 独立实测待采集。");
+  const heap = observations.memcacheHeap;
+  if (heap?.samples.length) {
+    const sample = heap.samples.at(-1);
+    const rate = bytes => (bytes / sample.keys).toFixed(2);
+    set("mem-observation", heap.abi + "，" + sample.keys.toLocaleString("zh-CN") + " 个 " + heap.keyLength +
+      " B Key 的容器堆增量为 MetaService " + rate(sample.metaBytes) + " B/Key、LocalService " +
+      rate(sample.localBytes) + " B/Key。当前 AArch64 结构预算分别为 " +
+      meta.bytes(meta.scenario("dram"), heap.keyLength) + " 和 " + local.bytes(local.scenario("dram"), heap.keyLength) +
+      " B/Key。对象对齐与实际哈希桶数会影响差额。");
+  } else {
+    set("mem-observation", "本版本的 MemCache 独立实测待采集。");
+  }
   const {disk} = fs.model.layout;
   const scope = fs.hasWatermark ? "高水位" : "盘满";
   set("fs-keys-label", scope + "落盘 Key 数");
@@ -177,9 +187,11 @@ export function renderMetadataBasis(doc, meta, local, fs, {observations}) {
   set("cap-blob-label", fs.hasWatermark ? "高水位 KV Blob" : "预算 KV Blob");
   const footerSize = disk.keyInFooter ? "L + " + disk.footerFixed : String(disk.footerFixed);
   set("fs-footer-heading", "文件尾（" + footerSize + " B）");
+  const logical = disk.writeAlignment ? "align" + disk.writeAlignment + "(V + 文件尾)" : "V + 文件尾";
+  set("fs-logical-heading", disk.writeAlignment ? "逻辑文件（" + disk.writeAlignment + " B 对齐）" : "逻辑文件（V + 文件尾）");
   set("fs-block-heading", "磁盘块占用（" + disk.block / 1024 + " KiB 对齐）");
   set("fs-environment", "单机、单 slot、单副本，按 " + disk.block / 1024 + " KiB ext4 估算。");
-  set("fs-file-formula", "文件尾 = (" + footerSize + ") B，逻辑文件 = V + 文件尾，数据块 = align" + disk.block + "(逻辑文件)");
+  set("fs-file-formula", "文件尾 = (" + footerSize + ") B，逻辑文件 = " + logical + "，数据块 = align" + disk.block + "(逻辑文件)");
   set("fs-quota-formula", fs.hasWatermark ? "配额 = ⌊文件系统总容量 × " + disk.quotaPercent + "%⌋，高水位 = ⌊配额 × " + disk.highPercent + "%⌋" :
     "LocalSystem 按磁盘空间写入。按配置容量估算可驻留上限，计入文件数据块与两级目录。");
   const index = fs.model.scenario("file");

@@ -5,10 +5,11 @@ export function createLocalFsBudget(model, distribute) {
   const index = model.scenario("file");
   const fixedIndex = BigInt(model.bytes(model.scenario("process")));
   const diskBlock = BigInt(disk.block);
+  const writeAlignment = disk.writeAlignment ?? 1;
   const hasWatermark = disk.quotaPercent != null;
   function file(value, length) {
     const footer = (disk.keyInFooter ? length : 0) + disk.footerFixed;
-    const logical = value + footer;
+    const logical = Math.ceil((value + footer) / writeAlignment) * writeAlignment;
     return {value, length, footer, logical, blocks: Math.ceil(logical / disk.block) * disk.block,
       index: model.bytes(index, length)};
   }

@@ -63,7 +63,7 @@ test("发布版修改 sizeof 仅改变该版本的预算与探针对照", async 
   const cost = version => {
     const abi = createBudgetAbi(version.memcacheProfile);
     const model = compileOwnership(version.metaServiceLayout, abi);
-    return model.bytes(model.scenario("dram"), evidence.memcacheRpc.keyLength);
+    return model.bytes(model.scenario("dram"), evidence.memcacheHeap.keyLength);
   };
   const target = cost(release), control = cost(latest);
   record.size += release.memcacheProfile.alignment;
@@ -79,7 +79,7 @@ test("v1.3.1 的 DRAM、共有副本及后端独驻成本按发布标签定价",
   const release = versions.find(version => version.label === "v1.3.1");
   const abi = createBudgetAbi(release.memcacheProfile);
   const meta = compileOwnership(release.metaServiceLayout, abi), local = compileOwnership(release.localServiceLayout, abi);
-  const keyLength = evidence.memcacheRpc.keyLength;
+  const keyLength = evidence.memcacheHeap.keyLength;
   const bytes = owner => [meta.bytes(meta.scenario(owner), keyLength), local.bytes(local.scenario(owner), keyLength)];
   assert.deepEqual(bytes("dram"), [924, 320]);
   assert.deepEqual(bytes("shared"), [1100, 368]);
@@ -164,12 +164,27 @@ test("ABI、短字符串以及单次分配的档位", () => {
 
 test("单副本、共有和后端独驻使用同一组类型", () => {
   const {meta, local, budget} = memory();
-  assert.deepEqual(budget.perKey(156), {storage: 192, meta: 956, local: 320});
-  assert.deepEqual(landing(budget, 1, 1), {common: 1, extraMeta: 176, extraLocal: 48});
-  assert.deepEqual(landing(budget, 0, 1), {common: 0, extraMeta: 620, extraLocal: 368});
-  assert.equal(landing(budget, 1, 3).extraMeta, 176 + 2 * 620);
-  assert.equal(formatCost(meta.scenario("dram"), true), "560 + 2×S + H");
-  assert.equal(formatCost(local.scenario("dram"), true), "128 + S");
+  assert.deepEqual(budget.perKey(156), {storage: 192, meta: 620, local: 336});
+  assert.deepEqual(landing(budget, 1, 1), {common: 1, extraMeta: 160, extraLocal: 48});
+  assert.deepEqual(landing(budget, 0, 1), {common: 0, extraMeta: 588, extraLocal: 384});
+  assert.equal(landing(budget, 1, 3).extraMeta, 160 + 2 * 588);
+  assert.equal(formatCost(meta.scenario("dram"), true), "416 + S + H");
+  assert.equal(formatCost(local.scenario("dram"), true), "144 + S");
+});
+
+test("Key 由 Meta 对象持有，内嵌租约和临时读等待按生命周期计费", () => {
+  const {meta, budget} = memory();
+  for (const owner of ["dram", "shared", "backend"]) {
+    const scenario = meta.scenario(owner);
+    assert.deepEqual(scenario.rows.filter(row => row.strings).map(row => row.id), ["mem-obj-meta"]);
+    assert.equal(scenario.strings, 1);
+    assert.ok(scenario.rows.every(row => !["read-wait", "lease-manager", "lease-holders"].includes(row.id)));
+  }
+  const waitBytes = memAbi.chunk(meta.sizeOf("read-wait").size);
+  assert.equal(meta.bytes(meta.scenario("readWait")), waitBytes);
+  const length = evidence.memcacheHeap.keyLength;
+  const next = length + memcacheProfile.alignment;
+  assert.equal(budget.perKey(next).meta - budget.perKey(length).meta, memAbi.keyHeap(next) - memAbi.keyHeap(length));
 });
 
 test("落盘分项按文件规格和驻留状态汇总，保留大容量的整字节", () => {
@@ -183,12 +198,12 @@ test("落盘分项按文件规格和驻留状态汇总，保留大容量的整�
   assert.deepEqual(shared.counts, [dramKeys, 3]);
   assert.deepEqual(backendOnly.counts, [exclusive, 8]);
   assert.deepEqual(shared.costs, [
-    {rates: [176], bytes: BigInt(dramKeys + 3) * 176n},
+    {rates: [160], bytes: BigInt(dramKeys + 3) * 160n},
     {rates: [48], bytes: BigInt(dramKeys + 3) * 48n}
   ]);
   assert.deepEqual(backendOnly.costs, [
-    {rates: [620, 636], bytes: BigInt(exclusive) * 620n + 8n * 636n},
-    {rates: [368, 384], bytes: BigInt(exclusive) * 368n + 8n * 384n}
+    {rates: [588, 604], bytes: BigInt(exclusive) * 588n + 8n * 604n},
+    {rates: [384, 400], bytes: BigInt(exclusive) * 384n + 8n * 400n}
   ]);
   assert.equal(extraMeta, shared.costs[0].bytes + backendOnly.costs[0].bytes);
   assert.equal(extraLocal, shared.costs[1].bytes + backendOnly.costs[1].bytes);
@@ -198,23 +213,23 @@ test("改 MmcMemBlob 的 sizeof，同步影响三个场景及公式", () => {
   const layout = structuredClone(metaServiceLayout);
   layout.types["mem-blob"].size += 8;
   const {meta, budget} = memory(layout);
-  assert.equal(budget.perKey(156).meta, 972);
-  assert.equal(landing(budget, 1, 1).extraMeta, 192);
-  assert.equal(landing(budget, 0, 1).extraMeta, 636);
-  assert.equal(meta.scenario("dram").rows.find(r => r.id === "mem-blob").fixed, 160);
-  assert.match(structureEquation(meta, "dram"), /576 \+ 2×S \+ H$/);
-  assert.equal(formatCost(meta.delta("shared", "dram")), "192");
+  assert.equal(budget.perKey(156).meta, 636);
+  assert.equal(landing(budget, 1, 1).extraMeta, 176);
+  assert.equal(landing(budget, 0, 1).extraMeta, 604);
+  assert.equal(meta.scenario("dram").rows.find(r => r.id === "mem-blob").fixed, 144);
+  assert.match(structureEquation(meta, "dram"), /432 \+ S \+ H$/);
+  assert.equal(formatCost(meta.delta("shared", "dram")), "176");
 });
 
 test("描述符向量按 capacity × sizeof 一次取整，后端保留双槽", () => {
   const layout = structuredClone(localServiceLayout);
-  layout.types["mem-blob-desc"].size = 48;
+  layout.types["mem-blob-desc"].size += memcacheProfile.alignment;
   const {local, budget} = memory(metaServiceLayout, layout);
-  assert.equal(budget.perKey(156).local, 336);
-  assert.equal(landing(budget, 1, 1).extraLocal, 48);
-  assert.equal(landing(budget, 0, 1).extraLocal, 384);
-  assert.equal(local.scenario("backend").rows.find(r => r.id === "mem-blob-desc").fixed, 112);
-  assert.equal(formatCost(local.scenario("backend")), "192 + S");
+  assert.equal(budget.perKey(156).local, 352);
+  assert.equal(landing(budget, 1, 1).extraLocal, 64);
+  assert.equal(landing(budget, 0, 1).extraLocal, 416);
+  assert.equal(local.scenario("backend").rows.find(r => r.id === "local-backup").fixed, 144);
+  assert.equal(formatCost(local.scenario("backend")), "224 + S");
 });
 
 test("添加、移除每 Blob 的对象只改所属模型，固定项每进程一次", () => {
@@ -223,27 +238,42 @@ test("添加、移除每 Blob 的对象只改所属模型，固定项每进程�
   layout.allocations.push({type: "audit", owners: {dram: 1, shared: 2, backend: 1, process: 3}});
   let {meta, budget} = memory(layout);
   assert.equal(budget.fixedMeta, 96);
-  assert.equal(budget.perKey(156).meta, 988);
-  assert.equal(landing(budget, 1, 1).extraMeta, 208);
-  assert.equal(landing(budget, 0, 1).extraMeta, 652);
+  assert.equal(budget.perKey(156).meta, 652);
+  assert.equal(landing(budget, 1, 1).extraMeta, 192);
+  assert.equal(landing(budget, 0, 1).extraMeta, 620);
   assert.equal(meta.scenario("dram").rows.at(-1).id, "audit");
   layout.allocations = layout.allocations.filter(row => row.type !== "blobs-list");
   delete layout.types["blobs-list"];
   ({meta, budget} = memory(layout));
-  assert.equal(budget.perKey(156).meta, 956);
-  assert.equal(landing(budget, 1, 1).extraMeta, 176);
+  assert.equal(budget.perKey(156).meta, 620);
+  assert.equal(landing(budget, 1, 1).extraMeta, 160);
   assert.ok(!meta.scenario("dram").rows.some(row => row.id === "blobs-list"));
 });
 
 test("LocalFS 的 ABI 实测锚点与文件布局、0/1/多 Key 容量", () => {
   const fs = fileSystem();
   assert.deepEqual(["FileRecord","FileEvictionNode","IndexedFile","FileIndexNode"].map(id=>fs.model.sizeOf(id).size), [40,24,72,120]);
-  assert.deepEqual(fs.file(4096,156), {value:4096, length:156, footer:167, logical:4263, blocks:8192, index:318});
+  assert.deepEqual(fs.file(4096,156), {value:4096, length:156, footer:167, logical:4608, blocks:8192, index:318});
   assert.deepEqual(fs.limits(1000), {quota:900,high:810});
   const f={...fs.file(4096,156),sequenceKeys:1};
   assert.equal(fs.capacity([f], 0, 100000).keys, 0);
   assert.equal(fs.capacity([f], f.logical, 100000).index, 318);
   assert.equal(fs.totals([f], [100]).index, 31800);
+});
+
+test("LocalFS 直写按含尾部的总长度对齐，配额和磁盘块分别取整", () => {
+  const fs = fileSystem();
+  const {writeAlignment, block, footerFixed} = localFsLayout.disk;
+  const keyLength = evidence.localFsIndex.keyLength;
+  const alignedValue = block - keyLength - footerFixed;
+  const exact = fs.file(alignedValue, keyLength);
+  const over = {...fs.file(alignedValue + 1, keyLength), sequenceKeys:1};
+  assert.equal(exact.logical, block);
+  assert.equal(exact.blocks, block);
+  assert.equal(over.logical, block + writeAlignment);
+  assert.equal(over.blocks, block * 2);
+  assert.equal(fs.capacity([over], over.logical - 1, GiB).keys, 0);
+  assert.equal(fs.capacity([over], over.logical, GiB).keys, 1);
 });
 
 test("LocalFS 内嵌成员占用填充和跨分配档位分别处理，文件格式独立", () => {
@@ -254,7 +284,7 @@ test("LocalFS 内嵌成员占用填充和跨分配档位分别处理，文件格
   layout.types.FileRecord.members.push({name: "stamp", type:"u64"});
   fs = fileSystem(layout);
   assert.deepEqual(["FileRecord","IndexedFile","FileIndexNode"].map(id=>fs.model.sizeOf(id).size),[48,80,128]);
-  assert.deepEqual(fs.file(4096,156),{value:4096,length:156,footer:167,logical:4263,blocks:8192,index:334});
+  assert.deepEqual(fs.file(4096,156),{value:4096,length:156,footer:167,logical:4608,blocks:8192,index:334});
   layout.types.extra = {size:24};
   layout.allocations.push({type:"extra",owners:{file:1,process:1}});
   fs=fileSystem(layout);
@@ -266,8 +296,8 @@ test("LocalFS 内嵌成员占用填充和跨分配档位分别处理，文件格
 
 test("WCache 区分分区固定项、保留桶、逐条堆块和池内记录", () => {
   const model = compileOwnership(wcacheLayout, ubsAbi);
-  assert.equal(model.bytes(model.scenario("pending",1),156), 512);
-  assert.equal(model.bytes(model.scenario("pending",2),156), 528);
+  assert.equal(model.bytes(model.scenario("pending",1),156), 528);
+  assert.equal(model.bytes(model.scenario("pending",2),156), 544);
   const cache=writeCache();
   const drained=cache.estimate(files,GiB,true,0);
   assert.equal(drained.threshold,0);assert.equal(drained.selected.keys,0);
@@ -307,7 +337,7 @@ for (const [label, capacity] of [["100T", 100n * 2n ** 40n], ["100P", 100n * 2n 
     const dram = scalePool([group], capacity - 1n);
     assert.equal(dram.keys, Number(capacity / 4096n) - 1);
     assert.equal(BigInt(dram.used), capacity - 4096n);
-    assert.equal(BigInt(dram.meta), BigInt(dram.keys) * 956n + BigInt(budget.fixedMeta));
+    assert.equal(BigInt(dram.meta), BigInt(dram.keys) * 620n + BigInt(budget.fixedMeta));
 
     const fs = fileSystem();
     const shapes = [
@@ -332,7 +362,7 @@ for (const [label, capacity] of [["100T", 100n * 2n ** 40n], ["100P", 100n * 2n 
       const next = fs.totals(shapes, distributeStorageKeys(shapes, weight, disk.keys + 1));
       assert.ok(next.logical > limit || BigInt(next.blocks) + BigInt(next.directory) > capacity);
       const landed = landing(budget, 0, disk.keys);
-      assert.equal(BigInt(landed.extraMeta), BigInt(disk.keys) * 620n);
+      assert.equal(BigInt(landed.extraMeta), BigInt(disk.keys) * 588n);
     }
     const largeFile = {...fs.file(2 ** 20 + 3, 156), sequenceKeys: 1};
     const logicalBound = fs.capacity([largeFile], high, capacity);
@@ -368,7 +398,7 @@ for (const [label, capacity] of [["100T", 100n * 2n ** 40n], ["100P", 100n * 2n 
 test("删除被引用类型或内嵌循环会直接报告模型错误", () => {
   const local=structuredClone(localServiceLayout);
   delete local.types["mem-blob-desc"];
-  assert.throws(()=>memory(metaServiceLayout,local),/unknown allocation mem-blob-desc/);
+  assert.throws(()=>memory(metaServiceLayout,local),/invalid embedded type mem-blob-desc/);
   const fs=structuredClone(localFsLayout);
   fs.types.FileRecord.members.push({type:"IndexedFile"});
   assert.throws(()=>fileSystem(fs),/invalid embedded type/);
@@ -379,13 +409,12 @@ test("删除被引用类型或内嵌循环会直接报告模型错误", () => {
 
 test("真实 C++ 布局探针按构建 ABI 核对节点并报告差异", async () => {
   const output = async name => readFile(new URL("../evidence/latest/" + name, import.meta.url), "utf8");
-  const ubs = await output("ubsio-7516850f-x86_64-abi1.layout");
-  const mem = await output("memcache-409a63d3-x86_64-abi0.layout");
+  const ubs = await output("ubsio-3e66890d-x86_64-abi1.layout");
+  const mem = await output("memcache-46092f2a-x86_64-abi0.layout");
   assert.equal(checkLayout("ubsio", ubs).entries, 12);
-  const stamped = "baseline latest ubsio " + ubsioProfile.revision + "\n" + ubs;
-  assert.equal(checkLayout("ubsio", stamped, defaultVersionId).version, defaultVersionId);
-  assert.throws(() => checkLayout("ubsio", stamped, "1.3.1"), /baseline mismatch/);
-  assert.throws(() => checkLayout("memcache", mem), /mem-obj-meta sizeof\/alignof 136\/8 vs 144\/8/);
+  assert.equal(checkLayout("ubsio", ubs, defaultVersionId).version, defaultVersionId);
+  assert.throws(() => checkLayout("ubsio", ubs, "1.3.1"), /baseline mismatch/);
+  assert.throws(() => checkLayout("memcache", mem), /mem-obj-meta sizeof\/alignof 120\/8 vs 128\/8/);
   assert.throws(() => checkLayout("ubsio", ubs.replace("abi 1", "abi 0")), /ABI \/ pointer width mismatch/);
   assert.throws(() => checkLayout("ubsio", ubs.replace(/^IndexedFile .*$/m, "")), /IndexedFile missing/);
   for (const [family, layouts] of [["memcache", [metaServiceLayout, localServiceLayout]], ["ubsio", [localFsLayout, wcacheLayout]]]) {
@@ -398,9 +427,17 @@ test("真实 C++ 布局探针按构建 ABI 核对节点并报告差异", async (
 
 test("历史实测独立于当前布局，模型源码可重复生成单文件", async () => {
   const obs=evidence.localFsIndex;
-  assert.deepEqual(obs.samples.map(s=>(s.heapBytes/s.keys).toFixed(3)),["317.285","317.873"]);
-  assert.equal(evidence.memcacheRpc.metaHeapBytesPerKey,973.09);
-  assert.equal(evidence.memcacheRpc.localHeapBytesPerKey,323.08);
+  assert.deepEqual(obs.samples.map(s=>(s.heapBytes/s.keys).toFixed(3)),["316.848","317.845"]);
+  assert.equal(obs.revision, ubsioProfile.revision);
+  assert.equal(obs.sourceTree, ubsioProfile.sourceTree);
+  const heap = evidence.memcacheHeap;
+  assert.equal(heap.revision, memcacheProfile.revision);
+  const {local} = memory();
+  for (const sample of heap.samples) {
+    assert.equal(sample.localBytes, sample.keys * local.bytes(local.scenario("dram"), heap.keyLength));
+    assert.equal(sample.sharedLocalBytes, sample.keys * local.bytes(local.scenario("shared"), heap.keyLength));
+    assert.equal(sample.backendLocalBytes, sample.keys * local.bytes(local.scenario("backend"), heap.keyLength));
+  }
   const html=await assembleV2();
   assert.equal(html,await assembleV2());
   assert.doesNotMatch(html, /\/\* @embed /);

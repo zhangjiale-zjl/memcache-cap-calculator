@@ -1,4 +1,4 @@
 {
-  "memcacheRpc": null,
+  "memcacheHeap": null,
   "localFsIndex": null
 }

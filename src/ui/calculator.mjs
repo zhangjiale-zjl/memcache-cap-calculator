@@ -679,8 +679,9 @@ function renderStorage(groups, dramScenarios, settings, dramIssue) {
   const files = storageShapes(groups, dramScenarios.high, settings.fs.enabled, settings.datasetBlocks);
   let backendIssue = "";
   if (settings.wc.enabled) {
+    const {maxKeyBytes} = localFs.model.abi.profile;
     if (files.some(f=>!Number.isSafeInteger(f.value)||f.value<1||f.value>0xffffffff)) backendIssue="本组 Blob 超出 UBSIO 支持的 1～4,294,967,295 B。";
-    else if (files.some(f=>f.length<1||f.length>255)) backendIssue="本组物理 Key 超出此版 UBSIO 支持的 1～255 B。";
+    else if (files.some(f=>f.length<1||f.length>maxKeyBytes)) backendIssue="本组物理 Key 超出此版 UBSIO 支持的 1～"+maxKeyBytes+" B。";
   }
   let wc = null, disk = null;
   if (settings.fs.enabled) {

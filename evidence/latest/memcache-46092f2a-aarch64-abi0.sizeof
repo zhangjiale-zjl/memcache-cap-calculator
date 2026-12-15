@@ -1,10 +1,13 @@
 # AArch64 GCC 15.2, glibc 2.43 headers, libstdc++ ABI 0
 meta-map 64
 lru-lists 24
-mem-obj-meta 144
+mem-obj-meta 128
 blobs-list 24
-mem-blob 136
-active-lease 16
+mem-blob 120
+lease-manager 48
+lease-holders 32
+read-wait 56
 blob-map 64
+local-backup 48
 mem-blob-desc 40
-lru-item 40
+lru-item 32

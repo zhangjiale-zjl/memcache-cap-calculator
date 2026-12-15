@@ -57,7 +57,7 @@ function exercisePage(testLargeCapacities, parallel) {
     fsFormula:q("fs-index-formula").textContent, fsHistory:q("fs-observation").textContent,
     memHistory:q("mem-observation").textContent,
     metaRows:q("meta-structures").rows.length, localRows:q("local-structures").rows.length,
-    hasLease:!!q("structure-lease-clients"), localTable:q("local-structures").textContent};
+    hasLease:!!q("structure-lease-holders"), localTable:q("local-structures").textContent};
   if (testLargeCapacities) {
     const selected = fields.model.value;
     const listed = new Set(Array.from(fields.model.options, option => option.value));
@@ -391,6 +391,9 @@ function exercisePage(testLargeCapacities, parallel) {
       pressed:buttons.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.version),
       form:[...fields].filter(el => el.name).map(el => [el.name, el.value, el.checked, el.disabled]),
       budget:budgets(), equation:q("equation-meta").textContent,
+      metaTypes:[...q("meta-structures").rows].map(row => row.querySelector("code").textContent),
+      localTypes:[...q("local-structures").rows].map(row => row.querySelector("code").textContent),
+      logicalHeading:q("fs-logical-heading").textContent,
       fsFormula:q("fs-index-formula").textContent, fsQuota:q("fs-quota-formula").textContent,
       footerHeading:q("fs-footer-heading").textContent,
       blobSize:q("structure-mem-blob").closest("th").querySelector(".mc-basis-fields").textContent,
@@ -449,6 +452,14 @@ async function variant(name, module, edit, version = defaultVersionId, query = "
 }
 
 const reference=await variant("reference");
+assert.equal(reference.switcher.before.label, latest.label);
+assert.ok(reference.switcher.before.metaTypes.includes("MmcLeaseHolders"));
+assert.ok(reference.switcher.before.metaTypes.includes("ReadWaitState"));
+assert.ok(reference.switcher.before.localTypes.includes("LocalBlobBackup"));
+assert.ok(!reference.switcher.other.metaTypes.includes("MmcLeaseHolders"));
+assert.ok(!reference.switcher.other.localTypes.includes("LocalBlobBackup"));
+assert.match(reference.switcher.before.logicalHeading, /512 B/);
+assert.doesNotMatch(reference.switcher.other.logicalHeading, /512 B/);
 assert.deepEqual(reference.hiddenModels, ["Qwen3.5-27B", "Qwen3.5-397B-A17B", "Qwen3.6-27B", "Qwen3.6-35B-A3B"]);
 assert.deepEqual(reference.emptyPoolResults, []);
 assert.deepEqual(reference.datasetForm,{labels:["序列长度","复用间隔","前缀复用率","请求总数"], columns:4});
@@ -456,8 +467,8 @@ assert.deepEqual(reference.parallel.failures,[]);
 console.log("Verified parallel controls for " + reference.parallel.models + " models with " + reference.parallel.selections + " selections.");
 assert.deepEqual(reference.ubsioIndex,{label:"1.572 MiB", bytes:"1648194"});
 assert.deepEqual(reference.ubsioIndex,reference.fsIndex);
-assert.equal(reference.normal.metadata,8656230);
-assert.equal(reference.normal.host,122415224166);
+assert.equal(reference.normal.metadata,7393782);
+assert.equal(reference.normal.host,122413961718);
 assert.equal(reference.normal.metadata,reference.normal.meta + reference.normal.local + reference.normal.ubsio);
 assert.ok(Math.abs(reference.ubsioShare - 100 * reference.normal.ubsio / reference.normal.metadata) < 0.0001);
 assert.deepEqual(reference.capacitySections,["DIV", "DIV"]);
@@ -540,7 +551,7 @@ assert.equal(sourceRadius, "999px");
 assert.equal(reference.fsStructure.sharedTitle,"单 Key 元数据结构");
 assert.equal(reference.fsStructure.title,"单 Key 索引结构");
 assert.equal(reference.fsStructure.commit, ubsioProfile.revision);
-assert.equal(reference.fsStructure.commitUrl, ubsioProfile.source + "/commit/" + ubsioProfile.sourceRevision);
+assert.equal(reference.fsStructure.commitUrl, ubsioProfile.source + "/commit/" + ubsioProfile.revision);
 assert.ok(reference.fsStructure.abi.startsWith(ubsioProfile.abi));
 assert.deepEqual(reference.fsStructure.headings, ["公式符号","LocalFS 常驻索引","新增 Key 元数据大小","新增 Key 磁盘占用"]);
 assert.deepEqual(reference.fsStructure.symbols, ["L","V","S","H"]);
@@ -552,10 +563,10 @@ assert.deepEqual(reference.fsStructure.costs,["128 + S + H","计入外层","计�
 const [fileIndex, indexedFile, fileRecord, evictionNode] = reference.fsStructure.popovers.map(({declaration})=>declaration);
 assert.equal(fileIndex,"using FileIndex = std::unordered_map<std::string, IndexedFile>;");
 assert.match(indexedFile,/^struct IndexedFile \{[\s\S]*std::atomic<uint32_t> references\{0\};/);
-assert.equal(fileRecord,"struct FileRecord {\n    std::string leaf;\n    uint64_t sizeBytes;\n};");
+assert.equal(fileRecord,"struct FileRecord {\n    std::string leaf;\n    uint32_t valueSize{0};\n    uint16_t extraBytes{0};\n};");
 assert.match(evictionNode,/^struct FileEvictionNode \{[\s\S]*FileEvictionNode \*previous\{ nullptr \};/);
-assert.deepEqual(reference.fsStructure.popovers.map(({source})=>new URL(source).hash),["#L51","#L44","#L29","#L34"]);
-assert.deepEqual(reference.fsFile.headers, ["KV Blob（V）","文件尾（L + 11 B）","逻辑文件（V + 文件尾）","磁盘块占用（4 KiB 对齐）"]);
+assert.deepEqual(reference.fsStructure.popovers.map(({source})=>new URL(source).hash),["#L66","#L59","#L29","#L49"]);
+assert.deepEqual(reference.fsFile.headers, ["KV Blob（V）","文件尾（L + 11 B）","逻辑文件（512 B 对齐）","磁盘块占用（4 KiB 对齐）"]);
 assert.equal(reference.fsFile.rowLayout, "table-row");
 assert.ok(reference.fsFile.fitsPanel);
 assert.equal(reference.fsFile.rows.length, 1);
@@ -564,9 +575,10 @@ assert.equal(singleFile.length, 4);
 assert.ok(singleFile.every((cell, i) => cell.type === "TD" && cell.align === "left" && cell.mobileLabel === reference.fsFile.headers[i]));
 const [blob, footer, logicalFile, fileBlocks] = singleFile.map(cell => BigInt(cell.bytes));
 assert.equal(footer, 167n);
-assert.equal(logicalFile, blob + footer);
+const writeAlignment = 512n;
+assert.equal(logicalFile, (blob + footer + writeAlignment - 1n) / writeAlignment * writeAlignment);
 assert.equal(fileBlocks, (logicalFile + 4095n) / 4096n * 4096n);
-assert.match(reference.fsFile.fileFormula, /文件尾 = \(L \+ 11\) B.*逻辑文件 = V \+ 文件尾.*align4096/);
+assert.match(reference.fsFile.fileFormula, /文件尾 = \(L \+ 11\) B.*逻辑文件 = align512\(V \+ 文件尾\).*align4096/);
 assert.match(reference.fsFile.quotaFormula, /文件系统总容量 × 90%.*配额 × 90%/);
 
 function assertLocalFsBreakdown(breakdown, dramKeys, fsKeys, diskLimit) {
@@ -580,7 +592,7 @@ function assertLocalFsBreakdown(breakdown, dramKeys, fsKeys, diskLimit) {
 
   const common = BigInt(Math.min(dramKeys, fsKeys)), backendOnly = BigInt(fsKeys) - common;
   assert.deepEqual(groups.map(row => row.map(({bytes}) => BigInt(bytes))),
-    [[176n,48n,318n].map(rate => rate * common), [620n,368n,318n].map(rate => rate * backendOnly)]);
+    [[160n,48n,318n].map(rate => rate * common), [588n,384n,318n].map(rate => rate * backendOnly)]);
   assert.ok(groups.flat().every(({label}) => / Key × .*\/Key = [\d,.]+ (?:[KMGTP]iB|B)$/.test(label)));
   assert.deepEqual(totals.slice(0,3).map(({bytes}) => BigInt(bytes)),
     groups[0].map((cell, i) => BigInt(cell.bytes) + BigInt(groups[1][i].bytes)));
@@ -601,7 +613,7 @@ function assertLocalFsBreakdown(breakdown, dramKeys, fsKeys, diskLimit) {
 const GiB = 2n ** 30n;
 assertLocalFsBreakdown(reference.fsBreakdown, reference.normal.dramKeys, reference.normal.fsKeys, 100n * GiB);
 assert.deepEqual(reference.detailMetrics, {
-  meta:956, local:320, keyLength:"156 B", highKeys:reference.normal.dramKeys,
+  meta:620, local:336, keyLength:"156 B", highKeys:reference.normal.dramKeys,
   diskKeys:reference.normal.fsKeys, diskIndex:"318 B/Key", dramColumns:[5,5,5,5],
   stageOpeners:["mc-group-trigger"]
 });
@@ -746,8 +758,8 @@ for (const [i, pool] of ["DRAM", "WCache", "LocalFS"].entries()) {
     assert.equal(fractional.summary.water.bytes,String(i === 0 ? water : ninetyPercent(water)));
   }
 }
-assert.match(reference.shared[0],/MmcMemBlob 288 − 144/);
-assert.match(reference.shared[1],/MmcMemBlobDesc 96 − 48/);
+assert.match(reference.shared[0],/MmcMemBlob 256 − 128/);
+assert.match(reference.shared[1],/LocalBlobBackup 112 − 64/);
 const released = await variant("release", undefined, undefined, releaseId, "?v=v1.3.1");
 assert.equal(released.switcher.before.label, "v1.3.1");
 assert.equal(released.detailMetrics.meta, 924);
@@ -774,15 +786,16 @@ assert.equal(add.normal.local-n.local,32*Math.max(n.dramKeys,n.fsKeys));
 assert.equal(add.normal.meta,n.meta);
 assert.equal(add.localRows,reference.localRows+1);
 assert.match(add.localTable,/TestTag/);
-assert.match(add.localEquation,/160 \+ S$/);
+assert.match(add.localEquation,/176 \+ S$/);
 
-const remove=await variant("remove-buckets","meta-service",`
-metaServiceLayout.allocations = metaServiceLayout.allocations.filter(a=>a.type!=="lease-clients");
-delete metaServiceLayout.types["lease-clients"];`);
-assert.equal(remove.normal.meta-n.meta,-112*n.dramKeys);
-assert.equal(remove.hasLease,false);
+const remove=await variant("remove-lru","meta-service",`
+metaServiceLayout.allocations = metaServiceLayout.allocations.filter(a=>a.type!=="lru-lists");
+delete metaServiceLayout.types["lru-lists"];`);
+assert.equal(remove.normal.meta-n.meta,-32*n.dramKeys);
+assert.ok(reference.hasLease && remove.hasLease);
+assert.ok(!released.hasLease);
 assert.equal(remove.metaRows,reference.metaRows-1);
-assert.match(remove.metaEquation,/448 \+ 2×S \+ H$/);
+assert.match(remove.metaEquation,/384 \+ S \+ H$/);
 
 const embedded=await variant("grow-file-record","localfs",
   'localFsLayout.types.FileRecord.members.push({name:"stamp",type:"u64"});');
@@ -793,7 +806,7 @@ assert.match(embedded.fsStructure.sizes[2],/sizeof 48 B/);
 assert.equal(embedded.fsStructure.popovers[2].declaration,fileRecord);
 assert.equal(embedded.fsStructure.costs[0],"144 + S + H");
 assert.equal(embedded.fsFormula,"索引 = (144 + S + H) B/Key");
-assert.match(embedded.fsHistory,/317\.285～317\.873.*334 B\/Key/);
+assert.match(embedded.fsHistory,/316\.848～317\.845.*334 B\/Key/);
 
 const pending=await variant("grow-pending","wcache",'wcacheLayout.types.sliceRef.size += 16;',
   defaultVersionId, "?v=unknown-version");
@@ -838,8 +851,8 @@ assert.equal(modified.budget.host - original.budget.host, growth);
 assert.notEqual(modified.metaArc, original.metaArc);
 assert.notEqual(modified.equation, original.equation);
 assert.match(modified.blobSize, /sizeof 144 B/);
-assert.match(control.blobSize, /sizeof 136 B/);
-assert.match(control.memHistory, /973\.09/);
+assert.match(control.blobSize, /sizeof 120 B/);
+assert.match(control.memHistory, /容器堆增量/);
 assert.match(modified.fsHistory, /BuildFilePath/);
 const policy=await variant("release-fs-quota","localfs",`
 localFsLayout.disk.quotaPercent = 60;

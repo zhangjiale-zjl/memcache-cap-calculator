@@ -1,0 +1,15 @@
+baseline latest memcache 46092f2a069804f6369960e57baf4cb4d8a9ad63
+abi 0
+pointer 8
+platform x86_64 glibc 2.43
+meta-map 64 8
+lru-lists 24 8
+mem-obj-meta 120 8
+blobs-list 24 8
+mem-blob 120 8
+lease-manager 48 8
+lease-holders 32 8
+read-wait 56 8
+blob-map 64 8
+local-backup 48 8
+mem-blob-desc 40 8
