@@ -300,7 +300,18 @@ part("group-units").addEventListener("keydown", event => {
 });
 function showKeySample(){
   const g=activeGroups[+part("key-sample-group").value]||activeGroups[0], v=g?.variants[0];
-  output("key-sample",v?.key||"—");output("key-sample-size",v?"字符串 "+v.length+" B · 单份堆块 "+v.storage+" B":"—");
+  const title = g ? groupTitle(g) : "";
+  const single = activeGroups.length === 1 ? title + " · " : "";
+  output("key-sample",v?.key||"—");
+  output("key-sample-size",v?single+"字符串 "+v.length+" B · 单份堆块 "+v.storage+" B":"—");
+  output("value-formula",g ? "按组内层数、分片头数、缓存行宽和块跨度求和。当前 Key 示例为 "+title+"，共 "+fmt(g.net)+" B。" : "—");
+}
+function renderBasisGroups(basis, groups) {
+  for (const node of document.getElementById(basis).querySelectorAll("[data-basis-group]")) {
+    const stage = Number(node.dataset.basisStage ?? 0);
+    const group = groups.find(g => g.stage === stage && g.id === Number(node.dataset.basisGroup));
+    node.textContent = group?.label ?? "—";
+  }
 }
 function storageShapes(groups, dramHigh, hasLocalFs, datasetBlocks) {
   const files = new Map();
@@ -773,13 +784,16 @@ function render(){
   const actual=measured && t.T===32768 && (!stateful(p)||t.checkpoints===(measured.cp||4));
   part("glm-dcp-source").hidden=p.kind!=="sfa";
   part("estimated-source").href=p.source;part("config-source").href=p.source;part("guide-source").href=p.guide;
-  output("basis-model",p.name);output("value-formula",kinds[p.kind]+"，按本 stage 的属主层、分片头、实际缓存行宽和组跨度求和。");
+  output("basis-model",p.name);
+  const architecture=p.kind==="gqa"?attentionType(p):kinds[p.kind];
   output("count-formula","各物理组单独 4 KiB 对齐，按参考序列各组的 Key 比例分配池容量。");
   const basis=actual&&measured?.basis?measured.basis:"mc-estimated-basis";
   for(const item of root.querySelectorAll("[data-model-layout]"))item.hidden=item.id!==basis;
   const ref=stateful(p)?"每 32,768 token 按 "+t.checkpoints+" 个循环状态检查点计。":isV4(p)?"滑窗及压缩状态按参考保留策略计。":"";
-  const estimates=t.draft?.type==="external"||["msa","qsa","gdn","kimi","kimiSfa"].includes(p.kind)||isV4(p)&&t.pp>1;
-  output("estimated-description",kinds[p.kind]+"。目标模型的权重配置提供形状。物理对象按当前分组、精度、分片和保留策略估算。"+ref);
+  const draftNote=t.kvpp && t.method==="mtp"
+    ? "KVPP 按层分配主模型缓存。末 stage 的 "+t.kvpp+" 个 rank 各写入一份 MTP，未分到主模型层的 rank 只写 MTP。"
+    : t.draft?"草稿缓存按实际层数计入末 stage，合并存储时标在对应组内。":"";
+  output("estimated-description","模型架构为 "+architecture+"。组名列出当前 stage 或 owner 实际存储的数据。"+draftNote+ref);
   [ "low","high" ].forEach(k=>{const x=fields[k].valueAsNumber,v=Number.isFinite(x)?Math.max(0,Math.min(100,x)):0;part(k+"-fill").style.width=v+"%";part(k+"-tick").style.left=v+"%";output(k+"-label",(k==="low"?"低水位 ":"高水位 ")+v+"%");});
   fields.dram.setAttribute("aria-invalid", String(dram === null));
   output("pool-label", dram ? (dram.bytes >= TiB ? mem(dram.bytes) : fmt(Number(dram.gib)) + " GiB") : "—");
@@ -816,8 +830,9 @@ function render(){
       }
     }
     const keySelect=part("key-sample-group"),which=keySelect.value;
-    values(keySelect,groups.map((_,i)=>i),which,i=>"PP"+groups[i].stage+" · 组"+groups[i].id+" "+groups[i].label);
+    values(keySelect,groups.map((_,i)=>i),which,i=>groupTitle(groups[i]));
     part("key-sample-choice").hidden=groups.length<2;showKeySample();
+    renderBasisGroups(basis,groups);
     output("meta",rangeLabel(samples.map(v=>v.meta),fmt));output("local",rangeLabel(samples.map(v=>v.local),fmt));
     output("key-length",rangeLabel(samples.map(v=>v.length),fmt)+" B");
     output("basis-example","Meta "+part("meta").value+" B/Key · Local "+part("local").value+" B/Key，哈希桶按 "+metaCosts.scenario("dram").allowance+" B/Key。");
@@ -854,14 +869,10 @@ function render(){
     output("summary-notice",notice);
     const tbody=part("groups");tbody.replaceChildren();part("group-empty").hidden=true;
     groups.forEach((g,i)=>{
-      tableRow(tbody,["PP"+g.stage+" · 组"+g.id+" "+g.label,fmt(g.span)+" token","","",v?fmt(v.nums[i]):"—"]);
+      tableRow(tbody,[groupTitle(g),fmt(g.span)+" token","","",v?fmt(v.nums[i]):"—"]);
     });
     renderGroupSizes();
     output("announce",notice || (v?"高水位 "+fmt(v.keys)+" 个物理 Key。":err.textContent));
-    if(estimates&&!actual){
-      const draftNote=t.draft?.type==="external"?"配套草稿按配套草稿的精度、分片和保留窗口计入末 stage。":"";
-      output("estimated-description",kinds[p.kind]+"。目标注意力与匹配的索引按相同跨度分组，循环层按交错分组估算。"+draftNote+ref);
-    }
   }catch(e){clearPool(e.message, settings);err.hidden=false;err.textContent=e.message;}
 }
 for(const family of ["Qwen","GLM","DeepSeek","Kimi","MiniMax"]){

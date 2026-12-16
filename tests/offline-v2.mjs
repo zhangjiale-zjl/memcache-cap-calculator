@@ -397,6 +397,25 @@ function exercisePage(testLargeCapacities, parallel) {
     fields[name].value = value;
     fields[name].dispatchEvent(new Event("change", {bubbles:true}));
   };
+  if (testLargeCapacities) {
+    modelChange("model", "Kimi-K3");
+    modelChange("tp", "8");
+    setCapacity("block", "1024");
+    stageButton.click();
+    byteUnit.click();
+    const groupSizes = () => stageCells().map(([value]) => value.label);
+    const groupTitles = () => Array.from(q("groups").rows, row => row.cells[0].textContent);
+    const sample = q("key-sample-group");
+    const titles = groupTitles(), fp32 = groupSizes();
+    sample.selectedIndex = 1;
+    sample.dispatchEvent(new Event("change", {bubbles:true}));
+    const example = q("value-formula").textContent;
+    modelChange("ssm", "2");
+    result.kimi = {titles, fp32, example, bf16:groupSizes(), stateTitles:groupTitles(),
+      block:q("group-context").textContent, groupOptions:Array.from(sample.options, option=>option.text)};
+    autoUnit.click();
+    stageDialog.querySelector('[popovertargetaction="hide"]').click();
+  }
   modelChange("model", "GLM-5.1");
   modelChange("tp", "4");
   modelChange("pp", "2");
@@ -491,6 +510,14 @@ assert.deepEqual(reference.hiddenModels, ["Qwen3.5-27B", "Qwen3.5-397B-A17B", "Q
 assert.deepEqual(reference.emptyPoolResults, []);
 assert.deepEqual(reference.datasetForm,{labels:["序列长度","复用间隔","前缀复用率","请求总数"], columns:4});
 assert.deepEqual(reference.parallel.failures,[]);
+const kimiTitles = ["PP0 · 组0 MLA", "PP0 · 组1 KDA · 23 层", "PP0 · 组2 KDA · 23 层", "PP0 · 组3 KDA · 23 层"];
+assert.deepEqual(reference.kimi.titles,kimiTitles);
+assert.deepEqual(reference.kimi.stateTitles,kimiTitles);
+assert.deepEqual(reference.kimi.groupOptions,kimiTitles);
+assert.ok(reference.kimi.example.includes(kimiTitles[1]));
+assert.match(reference.kimi.block,/TP 8 · PP 1 · PCP 1 · DCP 1 · 1,024 token/);
+assert.deepEqual(reference.kimi.fp32,["28,311,552 B","18,723,840 B","18,723,840 B","18,723,840 B"]);
+assert.deepEqual(reference.kimi.bf16,["28,311,552 B","9,679,872 B","9,679,872 B","9,679,872 B"]);
 console.log("Verified parallel controls for " + reference.parallel.models + " models with " + reference.parallel.selections + " selections.");
 assert.deepEqual(reference.ubsioIndex,{label:"1.572 MiB", bytes:"1648194"});
 assert.deepEqual(reference.ubsioIndex,reference.fsIndex);

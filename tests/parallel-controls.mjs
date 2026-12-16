@@ -8,12 +8,27 @@ export function exerciseParallelControls() {
   function check(condition, detail) {
     if (!condition) failures.push(fields.model.value + " · " + detail);
   }
+  function checkGroupNames() {
+    const titles = Array.from(element("groups").rows, row => row.cells[0].textContent);
+    const choices = element("key-sample-group");
+    check(titles.length > 0 && titles.length === choices.length &&
+      titles.every((title,i) => title === choices.options[i].text), "Stage 表与 Key 分组名称");
+    check(element("value-formula").textContent.includes(titles[choices.selectedIndex]), "Key 示例与公式名称");
+    for (const node of document.querySelectorAll("[data-model-layout]:not([hidden]) [data-basis-group]")) {
+      const stage = node.dataset.basisStage ?? 0;
+      check(titles.includes("PP" + stage + " · 组" + node.dataset.basisGroup + " " + node.textContent), "推算口径与分组名称");
+    }
+    if (!fields.speculative.checked) {
+      check(!titles.some(title => /MTP|草稿|DSpark|EAGLE3|DFlash/.test(title)), "关闭投机后无草稿");
+    }
+  }
   function choose(field, value) {
     const input = fields[field];
     input.value = String(value);
     input.dispatchEvent(new Event("change", {bubbles:true}));
     check(input.value === String(value), field + "=" + value);
     check(element("errors").hidden, element("errors").textContent);
+    checkGroupNames();
     selections++;
   }
   const degrees = name => Array.from(fields[name].options, option => Number(option.value));
@@ -67,7 +82,7 @@ export function exerciseParallelControls() {
       fields.block.value = "8192";
       fields.block.dispatchEvent(new Event("input", {bubbles:true}));
       const stateRowBytes = () => {
-        const row = [...element("groups").rows].find(row => row.cells[0].textContent.includes("循环状态"));
+        const row = [...element("groups").rows].find(row => / (KDA|GDN) ·/.test(row.cells[0].textContent));
         return row && Number(row.cells[2].title.replace(/[^0-9]/g,""));
       };
       choose("pcp", 1);
@@ -83,6 +98,28 @@ export function exerciseParallelControls() {
     } else {
       check(fields.dcp.disabled, "PCP2 使用 DCP1");
     }
+  }
+  const kvppRanks = 16, pipelineStages = 8, blockTokens = 1024;
+  const targetLayers = 78, draftOnly = kvppRanks - Math.floor(targetLayers / pipelineStages);
+  for (const name of ["GLM-5.2", "GLM-5.3"]) {
+    choose("model", name);
+    choose("tp", kvppRanks);
+    choose("pp", pipelineStages);
+    choose("kvpp", 1);
+    choose("block", blockTokens);
+    const rows = element("groups").rows;
+    check(rows.length === targetLayers, "KVPP 空分片不写入");
+    fields.speculative.click();
+    checkGroupNames();
+    const draftRows = [...rows].filter(row => row.cells[0].textContent.includes("MTP"));
+    check(draftRows.length === kvppRanks && rows.length === targetLayers + draftOnly, "末段 MTP 副本");
+    check(draftRows.slice(-draftOnly).every(row => row.cells[0].textContent.includes("MTP · 1 层（MLA + Indexer）") &&
+      row.cells[2].title === "1,441,792 B"), "仅存 MTP 的分片");
+    check(element("sequence-keys").textContent === "2,720" &&
+      element("sequence-value").title === "3,858,759,680 B", "32K 序列的 KVPP + MTP 容量");
+    fields.speculative.click();
+    checkGroupNames();
+    check(rows.length === targetLayers, "关闭 MTP 移除草稿分片");
   }
   for (const name of ["DeepSeek-V4-Flash", "DeepSeek-V4-Flash-0731"]) {
     choose("model", name);

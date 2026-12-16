@@ -10,7 +10,9 @@ const layouts = {
 const pp2={...layouts["GLM-5.3-Flash"],tp:4,pp:2,b:1152,cp:3,basis:"mc-glm53-pp2-basis"};
 const kinds={gqa:"GQA / MHA",mla:"共享 MLA",sfa:"MLA + Indexer",gdn:"GQA + GDN",qsa:"QSA + GDN + PLE",
   kimi:"MLA + KDA",kimiSfa:"SFA + KDA",glmHybrid:"MLA/KPool + KDA",v4:"压缩 MLA + 滑窗",v41:"共享源层 MLA + 滑窗",msa:"GQA + MSA Indexer"};
-const methodLabels={mtp:"MTP",dspark:"DSpark",eagle3:"EAGLE3"};
+const methodLabels={mtp:"MTP",dspark:"DSpark",eagle3:"EAGLE3",dflash:"DFlash"};
+const stateLabels={gdn:"GDN",qsa:"GDN",kimi:"KDA",kimiSfa:"KDA",glmHybrid:"KDA"};
+const indexLabels={glmHybrid:"KPool",msa:"MSA Indexer"};
 const labelDtype={bf16:"BF16",fp16:"FP16",int8:"INT8",fp8:"FP8",mxfp8:"MXFP8（32 元素/scale）",li4:"FP4（32 元素/scale）",tq:"TurboQuant 4 bit"};
 const align = (v,q=4096) => Math.ceil(v/q)*q;
 const range = n => Array.from({length:n},(_,i)=>i);
@@ -175,15 +177,45 @@ function lookupMeasure(p,t){
   const found=[base,...(p.kind==="glmHybrid"?[pp2]:[])].find(v=>t.tp===v.tp&&t.pp===(v.pp||1)&&t.dcp===(v.dcp||1)&&t.block===(v.b||128));
   return found||null;
 }
+// Classify the model's KV heads before TP sharding or replication.
+function attentionType(p) {
+  if (mla(p)) return "MLA";
+  if (p.h === p.q) return "MHA";
+  return p.h === 1 ? "MQA" : "GQA";
+}
+function attentionParts(p, layers, indexBytes) {
+  const kv = layers > 0 && attentionType(p);
+  const index = indexBytes > 0 && (indexLabels[p.kind] ?? "Indexer");
+  if (p.kind === "qsa" && kv && index) return [`QSA（${kv} + ${index}）`];
+  return [kv, index];
+}
+function layeredLabel(name, layers) {
+  return `${name} · ${layers} 层`;
+}
+function draftLabel(draft, layers, windowed = false) {
+  const method = draft.display || methodLabels[draft.method] || draft.method;
+  const name = draft.method === "mtp" && !windowed ? method : method + " 草稿";
+  return layeredLabel(name + (windowed ? "滑动窗口 KV" : ""), layers);
+}
+function describeGroup(group, components) {
+  group.components = components.filter(Boolean);
+  const owner = group.owner == null ? "" : " · owner " + group.owner;
+  group.label = group.components.join(" + ") + owner;
+  return group;
+}
+function groupTitle(group) {
+  return `PP${group.stage} · 组${group.id} ${group.label}`;
+}
 function makeGroups(p,t) {
   const list=[], stages=stageRanges(p.L,t.pp);
   const full=p.full??range(p.L), fullSet=new Set(full), recurrent=range(p.L).filter(i=>!fullSet.has(i));
   const draft=t.draft;
   const B=t.block, prefixBlocks=span=>Math.floor(t.T/span);
-  const shape=(stage,id,label,bytes,span,heads=1,dcp=1,blocks=prefixBlocks(span),extra={})=>{
+  const shape=(stage,id,components,bytes,span,heads=1,dcp=1,blocks=prefixBlocks(span),extra={})=>{
     if(bytes<=0||heads<=0)return;
     if(!Number.isSafeInteger(bytes)||!Number.isSafeInteger(span)||span<=0)throw Error("缓存形状应为整数，请核对分片和块长。");
-    list.push({stage,id,label,bytes,span,heads,dcp,blocks:Math.max(0,Math.trunc(blocks)),family:"default",...extra});
+    const group={stage,id,bytes,span,heads,dcp,blocks:Math.max(0,Math.trunc(blocks)),family:"default",...extra};
+    list.push(describeGroup(group,components));
   };
   const local=(ids,s)=>ids.filter(i=>i>=s.start&&i<s.end);
   const stripe=(ids,n)=>range(n).map((_,i)=>ids.filter((__,j)=>j%n===i));
@@ -205,17 +237,25 @@ function makeGroups(p,t) {
           const upstream=p.owners.filter(i=>i<=layer).at(-1);
           if(upstream!=null&&upstream<s.start)own.add(upstream);
         }
-        const long=[...own].reduce((sum,i)=>sum+B/p.ratios[i]*(mainRow+index),0)+(t.dtype==="packed"&&own.has(p.candidate)?B*68:0);
-        shape(s.stage,0,"长程 MLA + 压缩索引",long,B);
-        stacks.forEach((ids,i)=>shape(s.stage,i+2,"主模型滑窗",local(ids,s).length*B*(t.dtype==="packed"?544:1024),B,1,1,prefixBlocks(B),{family:"c1"}));
-        if(ds.end>p.L)shape(s.stage,2+stacks.length,"DSpark 草稿滑窗",dLayers*B*(t.dtype==="packed"?544:1024),B,1,1,prefixBlocks(B),{family:"c1"});
+        const candidateBytes=t.dtype==="packed"&&own.has(p.candidate)?B*68:0;
+        const long=[...own].reduce((sum,i)=>sum+B/p.ratios[i]*(mainRow+index),0)+candidateBytes;
+        const hasIndex=(own.size>0 && index>0) || candidateBytes>0;
+        shape(s.stage,0,["长程 MLA",hasIndex && "压缩索引"],long,B);
+        stacks.forEach((ids,i)=>shape(s.stage,i+2,["主模型滑动窗口 KV"],local(ids,s).length*B*(t.dtype==="packed"?544:1024),B,1,1,prefixBlocks(B),{family:"c1"}));
+        if(ds.end>p.L)shape(s.stage,2+stacks.length,[draftLabel(draft,dLayers,true)],dLayers*B*(t.dtype==="packed"?544:1024),B,1,1,prefixBlocks(B),{family:"c1"});
       }else{
         const c4=local(list4,s).length,c128=local(list128,s).length,keep=p.window/B,c128Span=B/(["packed","bf16_state8"].includes(t.dtype)?8:4);
-        shape(s.stage,0,"C4 MLA + Indexer",c4*B*(mainRow+index),4*B);
-        shape(s.stage,1,"C128 MLA",c128*B*(t.dtype==="tq"?1024:mainRow),128*B);
-        stacks.forEach((ids,i)=>shape(s.stage,i+2,"滑窗"+(local(ids,ds).some(v=>v>=p.L)?"（含草稿）":""),local(ids,ds).length*B*(t.dtype==="packed"?608:1024),B,1,1,Math.min(prefixBlocks(B),3*keep),{family:"c1"}));
-        shape(s.stage,2+stacks.length,"C4 压缩器状态",c4*(B/16)*(2048+512)*4,B/16,1,1,Math.min(prefixBlocks(B/16),2*keep),{family:"c1"});
-        shape(s.stage,3+stacks.length,"C128 压缩器状态",c128*c128Span*1024*4,c128Span,1,1,Math.min(prefixBlocks(c128Span),Math.ceil(256/c128Span)),{family:"c1"});
+        shape(s.stage,0,["C4 MLA",index>0 && "Indexer"],c4*B*(mainRow+index),4*B);
+        shape(s.stage,1,["C128 MLA"],c128*B*(t.dtype==="tq"?1024:mainRow),128*B);
+        stacks.forEach((ids,i)=>{
+          const layers=local(ids,ds);
+          const draftCount=layers.filter(layer=>layer>=p.L).length;
+          const hasTarget=layers.length>draftCount;
+          const parts=[hasTarget && "滑动窗口 KV",draftCount>0 && draftLabel(draft,draftCount,!hasTarget)];
+          shape(s.stage,i+2,parts,layers.length*B*(t.dtype==="packed"?608:1024),B,1,1,Math.min(prefixBlocks(B),3*keep),{family:"c1"});
+        });
+        shape(s.stage,2+stacks.length,["C4 压缩器状态"],c4*(B/16)*(2048+512)*4,B/16,1,1,Math.min(prefixBlocks(B/16),2*keep),{family:"c1"});
+        shape(s.stage,3+stacks.length,["C128 压缩器状态"],c128*c128Span*1024*4,c128Span,1,1,Math.min(prefixBlocks(c128Span),Math.ceil(256/c128Span)),{family:"c1"});
       }
     }
     return list;
@@ -230,35 +270,40 @@ function makeGroups(p,t) {
   }
   for(const s of stages){
     const last=s.stage===t.pp-1,writtenDraft=last?dLayers:0;
-    const owners=t.kvpp?Math.min(s.end-s.start,t.kvpp):1;
+    // KVPP partitions only target layers. AscendStore registers the MTP replica
+    // on every last-stage rank, including ranks with no target layers.
+    const mtpLayers=t.method==="mtp"?writtenDraft:0;
+    const width=s.end-s.start, owners=t.kvpp||1;
     let begin=s.start;
     for(let owner=0;owner<owners;owner++){
-      const width=s.end-s.start;
       const size=Math.floor(width/owners)+Number(owner<width%owners);
+      if(!size && !mtpLayers)break;
       const rr={start:begin,end:begin+size};begin+=size;
       const nf=local(full,rr).length, ni=local(idx,rr).length;
-      const extra=t.method==="mtp"?writtenDraft:0;
-      const indexLayers=ni+(idx.length ? extra : 0);
+      const indexLayers=ni+(idx.length ? mtpLayers : 0);
       // Kimi-K3.1 partitions indexer rows with MLA; standard sparse SFA replicates them across DCP.
       const indexBytesPerToken=indexLayers*index/(p.ratio||1)*(p.kind==="sfa" ? t.dcp : 1);
-      let bytes=B*((nf+extra)*mainRow+indexBytesPerToken);
-      if(draft?.type==="gqa"&&last&&p.kind!=="msa")bytes+=B*dLayers*2*Math.max(1,draft.h/t.tp)*draft.d*2;
-      
-      shape(s.stage,0,kinds[p.kind]+(t.kvpp?" · owner "+owner:"")+(extra?"（含 "+extra+" 层 MTP）":""),bytes,B*t.dcp,t.kvpp?1:hParts,t.dcp,prefixBlocks(B*t.dcp),{owner:t.kvpp?owner:undefined});
+      let bytes=B*((nf+mtpLayers)*mainRow+indexBytesPerToken);
+      const parts=attentionParts(p,nf+mtpLayers,indexBytesPerToken);
+      const mergeGqa=draft?.type==="gqa"&&last&&p.kind!=="msa";
+      if(mergeGqa)bytes+=B*dLayers*2*Math.max(1,draft.h/t.tp)*draft.d*2;
+      const draftPart=(mtpLayers||mergeGqa) && draftLabel(draft,writtenDraft);
+      const contents=size ? [...parts,draftPart] : [`${draftPart}（${parts.filter(Boolean).join(" + ")}）`];
+      shape(s.stage,0,contents,bytes,B*t.dcp,t.kvpp?1:hParts,t.dcp,prefixBlocks(B*t.dcp),{owner:t.kvpp?owner:undefined});
     }
     const shard=stateful(p)?stateShards(p,t):1;
     rsets.forEach((set,i)=>{
       const count=local(set,s).length;
       const checks=Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints));
-      shape(s.stage,i+(p.kind==="glmHybrid"?2:1),"循环状态 · "+count+" 层",count*stateSize(p,t),B,shard,1,checks,{checkpointed:true});
+      shape(s.stage,i+(p.kind==="glmHybrid"?2:1),[layeredLabel(stateLabels[p.kind],count)],count*stateSize(p,t),B,shard,1,checks,{checkpointed:true});
     });
     if(p.kind==="qsa"){
       const count=local(p.ple,s).length, span=(p.pleKernel-1)*p.dilation+t.k;
-      shape(s.stage,rsets.length+2,"PLE 卷积状态",count*p.pleChannels*span*2,B,1,1,Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints)),{checkpointed:true});
+      shape(s.stage,rsets.length+2,[layeredLabel("PLE 卷积状态",count)],count*p.pleChannels*span*2,B,1,1,Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints)),{checkpointed:true});
     }
     if(p.kind==="msa"&&draft&&last){
       const span=draft.window||t.T,heads=Math.min(t.tp,draft.h);
-      shape(s.stage,1,t.method.toUpperCase()+" 草稿",dLayers*B*Math.max(1,draft.h/t.tp)*draft.d*2*2,B,heads,1,Math.min(prefixBlocks(B),Math.ceil(span/B)));
+      shape(s.stage,1,[draftLabel(draft,dLayers,draft.type==="draftWindow")],dLayers*B*Math.max(1,draft.h/t.tp)*draft.d*2*2,B,heads,1,Math.min(prefixBlocks(B),Math.ceil(span/B)));
     }
   }
   return list;
@@ -277,21 +322,21 @@ function addExternalDraft(p,t,groups) {
     : p.kind==="gqa" && p.d===draft.d && Math.min(t.tp,p.h)===heads;
   const fullGroup=sameLayout && t.dtype==="bf16" && t.dcp===1 && !draft.window && !t.kvpp
     ? groups.find(g=>g.stage===stage && g.id===0) : null;
-  const method=draft.display || methodLabels[t.method];
+  const component=draftLabel(draft,draft.layers);
   if (fullGroup) {
     fullGroup.bytes+=value;
-    fullGroup.label+=" + "+method+" 草稿";
+    describeGroup(fullGroup,[...fullGroup.components,component]);
     return;
   }
   const blocks=Math.floor(t.T/span);
   const kept=draft.window ? Math.min(blocks,Math.ceil(draft.window/span)) : blocks;
-  groups.push({stage,id:Math.max(-1,...groups.map(g=>g.id))+1,label:method+" 草稿 · "+draft.layers+" 层",
-    bytes:value,heads,dcp:1,span,blocks:kept,family:"default"});
+  groups.push(describeGroup({stage,id:Math.max(-1,...groups.map(g=>g.id))+1,
+    bytes:value,heads,dcp:1,span,blocks:kept,family:"default"},[component]));
 }
 
 export {
   maxTensorParallelSize, maxPrefillContextParallelSize, layouts, pp2, kinds, labelDtype, align,
   isV4, mla, stateful, modelCapabilities, sharedAttention, referenceTp, pcpShardsState, parallelSizesUpTo,
   dcpSizesFor, effectiveBlock, blockInputError, mainFormats, formatLabel, indexFormats, supportsDraft,
-  lookupMeasure, makeGroups, addExternalDraft
+  lookupMeasure, attentionType, makeGroups, addExternalDraft, groupTitle
 };

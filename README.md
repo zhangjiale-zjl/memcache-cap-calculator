@@ -92,6 +92,27 @@ UBSIO `release/1.3` 的 `FileSystemFactory` 注册了 `local`。`LocalSystem` �
 
 GVA Layerwise 使用 PCP1。Qwen3.8-27B 在 A3、950DT 等典配可按其 Qwen3.5 实现的 `SupportsPP` 接口估算 PP。300I Duo 典配使用 PP1。[上下文并行](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/context_parallel.html) · [KVPP](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/kvpp.html) · [PP 实现条件](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/pipeline_parallel.html) · [Qwen3.8-27B 部署](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/Qwen3.8-27B.html)
 
+### 缓存组名称
+
+「各 stage 与缓存组」和「完整 Key 示例」共用分组名称。模型架构描述整个模型，组名只列出当前 PP stage、KVPP owner 在同一物理 Key 内存储的数据。组号沿用缓存布局，允许跳号。「自动 / 字节」只切换有效数据量与池分配量的显示单位。
+
+| 场景 | 分组示例 |
+| --- | --- |
+| Kimi-K3，PP1，关闭投机 | 组 0 为 `MLA`，组 1–3 各为 `KDA · 23 层`，每组包含对应层的卷积和循环状态 |
+| GLM-5.2，TP16、PP2，开启 KVPP，关闭投机 | PP0 的组 0 在 owner 0 为 `MLA + Indexer`，在 owner 1 为 `MLA` |
+| GLM-5.3-Flash，PP2，开启 MTP | 组 0 在 PP0 为 `MLA + KPool`，在 PP1 为 `MLA + KPool + MTP · 1 层` |
+| DeepSeek-V4-Flash-0731，PP1，开启 DSpark | 组 2 为 `滑动窗口 KV + DSpark 草稿 · 1 层`，组 3 为 `滑动窗口 KV + DSpark 草稿 · 2 层` |
+
+组内层数按实际分组统计。单独存储的草稿只在独立组显示。名称由 [KV 布局](src/kv-cache/layout.mjs) 生成，物理 Key 字符串由 [DRAM 池](src/metadata/memcache/pool.mjs) 使用原始组号、分片和缓存类型生成。
+
+### KVPP 与 MTP 的物理副本
+
+在 AscendStoreConnector 的 MemCache 整块入池路径中，KVPP 在每个 PP stage 内把主模型层分给 `TP × PCP` 个 rank。末段每个 rank 都保存本地 MTP 副本，`head_or_tp_rank` 区分各自的物理 Key。分到主模型层的 rank 把 MTP 与本地层合入同一 Key。仅有 MTP 的 rank 仍会写入一个 Key。没有任何缓存数据的 rank 不写入。
+
+GLM-5.2、GLM-5.3 使用 BF16 主 KV 和 BF16 索引时，块长 1,024 的一层 MTP 占 `1,024 × (512 + 64 + 128) × 2 = 1,441,792 B`。TP16、PCP1 时，每个完整逻辑块的 MTP 合计为 22 MiB。按默认 PP 划分，PP2 的末段有 39 层，16 个 rank 都存有主模型分片。PP8 的末段有 9 层，其中 9 个 rank 保存主模型分片和 MTP，另 7 个只保存 MTP。
+
+源码依据见 vLLM-Ascend 的 [主模型分层](https://github.com/vllm-project/vllm-ascend/blob/bb0a34b9b2d7b18072b0447531661f082224097f/vllm_ascend/core/kv_cache_placement.py#L167-L198)、[MTP 索引](https://github.com/vllm-project/vllm-ascend/blob/bb0a34b9b2d7b18072b0447531661f082224097f/vllm_ascend/patch/worker/patch_deepseek_v2.py#L56-L73)、[缓存注册](https://github.com/vllm-project/vllm-ascend/blob/bb0a34b9b2d7b18072b0447531661f082224097f/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L874-L880)及[各 rank 的写入策略](https://github.com/vllm-project/vllm-ascend/blob/bb0a34b9b2d7b18072b0447531661f082224097f/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L321-L331)。
+
 ## 项目结构
 
 | 目录 / 文件 | 说明 |
@@ -115,8 +136,8 @@ GVA Layerwise 使用 PCP1。Qwen3.8-27B 在 A3、950DT 等典配可按其 Qwen3.
 在项目根目录运行以下命令完成单元测试、构建及离线页面校验：
 
 ```sh
-# 1. 元数据预算与大容量（100T / 100P / 1000P）数值回归测试
-node --test tests/metadata.test.mjs
+# 1. 缓存组、元数据预算与大容量（100T / 100P / 1000P）数值回归测试
+node --test tests/metadata.test.mjs tests/group-layout.test.mjs
 
 # 2. 构建单文件离线 HTML（或指定 public/index.html 用于线上发布）
 node scripts/build-v2.mjs
@@ -125,6 +146,7 @@ node scripts/build-v2.mjs
 node tests/offline-v2.mjs "<Chrome 或 Chromium 可执行文件>" "<临时目录>"
 ```
 
+- **缓存组回归**覆盖模型目录的全部条目，包括隐藏与归档模型。按 TP8、PP1、PCP1、DCP1、非 Layerwise、BF16、首选索引格式和 32K 序列分别测试投机关闭与开启。V4 系列请求块长 128，其余为 1,024，混合模型按实际生效块长计算。[容量基线](tests/fixtures/group-sizes.json) 每行按组记录组号、有效字节、分配字节、单序列物理 Key 数和首个 Key 字符串字节数。
 - **数值回归**：以对应上游提交的预算结果作为验收基线，同时覆盖 100T / 100P / 1000P `BigInt` 整字节计算。升级上游版本时，请先用目标构建的探针结果核准差异，再更新回归期望。
 - **离线页面测试**：直接通过 `file://` 加载产物，验证总览仪表盘、多序列估算、四页签公式面板、LocalFS 落盘明细、三池 1,000 PiB 与结构体增删改对预算总额和实测对照的影响。
 
