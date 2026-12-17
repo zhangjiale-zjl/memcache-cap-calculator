@@ -127,7 +127,8 @@ test("数据集只复用完整共享块、保留滑窗与共享前缀内的检�
   const length = 1024, span = 128, retained = 2, requestCount = 4, reuseInterval = 2;
   const all = {span, blocks:length / span, variants:[{}]};
   const window = {...all, blocks:retained, store:storePlan({length,span,window:128,alignment:span})};
-  const groups = [all, window, {...all, blocks:retained, checkpointed:true}];
+  const schedule={stored:[length/2,length],config:{},lookahead:0};
+  const groups = [all, window, {...all, blocks:retained, schedule}];
   const at = (prefixPercent, interval = reuseInterval) =>
     datasetBlocksPerShard(groups, length, {requestCount, reuseInterval:interval, prefixPercent});
   assert.deepEqual(at(0),[32,8,8]);

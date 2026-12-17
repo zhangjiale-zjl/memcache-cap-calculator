@@ -9,7 +9,7 @@ import {createMemcacheBudget} from "../src/metadata/memcache/budget.mjs";
 import {createDramPoolBudget} from "../src/metadata/memcache/pool.mjs";
 
 const byName = name => models.find(p => p.name === name);
-const defaultTopology = {tp:8, pp:1, pcp:1, dcp:1, kvpp:0, lw:0, dtype:"bf16", checkpoints:4, T:32768};
+const defaultTopology = {tp:8, pp:1, pcp:1, dcp:1, kvpp:0, lw:0, dtype:"bf16", T:32768};
 const blockTokens = 1024, compressedBlockTokens = 128, fixedStateBlock = 8192;
 const bf16 = 2, fp32 = 4, twoStages = 2, fineStages = 32, owners = 16;
 function layout(model, overrides = {}) {
@@ -90,10 +90,10 @@ test("混合模型的状态按组、按 PP 实际层数命名，保留非连续�
   const kda = ["KDA · 23 层","KDA · 23 层","KDA · 23 层"];
   assert.deepEqual(labels("Kimi-K3"),["MLA",...kda]);
   assert.deepEqual(labels("Kimi-K3.1-Pro"),["MLA + Indexer",...kda]);
-  assert.deepEqual(labels("GLM-5.3-Flash"),["MLA + KPool","KDA · 12 层","KDA · 11 层","KDA · 11 层"]);
+  assert.deepEqual(labels("GLM-5.3-Flash"),["MLA + KPool Indexer","KDA · 12 层","KDA · 11 层","KDA · 11 层"]);
   assert.deepEqual(labels("GLM-5.3-Flash",withDraft("GLM-5.3-Flash",{pp:twoStages})),[
-    "MLA + KPool","KDA · 6 层","KDA · 6 层","KDA · 6 层",
-    "MLA + KPool + MTP · 1 层","KDA · 6 层","KDA · 5 层","KDA · 5 层"
+    "MLA + KPool Indexer","KDA · 6 层","KDA · 6 层","KDA · 6 层",
+    "MLA + KPool Indexer + MTP · 1 层","KDA · 6 层","KDA · 5 层","KDA · 5 层"
   ]);
   const qsa = byName("Qwen3.8-Flash-Next");
   assert.deepEqual(layout(qsa).groups.map(groupTitle),[
@@ -191,8 +191,8 @@ test("KVPP 每个末段 rank 都保存一份 MTP 含索引，主模型按层分�
 test("外置草稿只出现在末 stage，合并与独立缓存随布局切换", () => {
   const name = "Kimi-K3";
   assert.equal(labels(name,withDraft(name))[0],"MLA + DSpark 草稿 · 3 层");
-  assert.equal(labels(name,withDraft(name,{dcp:defaultTopology.tp})).at(-1),"DSpark 草稿 · 3 层");
-  assert.equal(labels("Kimi-K3.1-Pro",withDraft("Kimi-K3.1-Pro")).at(-1),"DSpark 草稿滑动窗口 KV · 5 层");
+  assert.equal(labels(name,withDraft(name,{dcp:defaultTopology.tp})).at(-1),"DSpark 草稿 · 3 层（MLA）");
+  assert.equal(labels("Kimi-K3.1-Pro",withDraft("Kimi-K3.1-Pro")).at(-1),"DSpark 草稿滑动窗口 KV · 5 层（GQA）");
   for (const p of models) {
     const {groups} = layout(p,{pp:twoStages,draft:p.speculative});
     const drafts = groups.filter(g=>/MTP|DSpark|EAGLE3/.test(g.label));

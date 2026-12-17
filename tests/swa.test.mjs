@@ -22,7 +22,7 @@ const pools=versions.map(v=>{
 function groups(name,opts={},pool=pools[0]){
   const p=models.find(m=>m.name===name);
   const draft=opts.spec ? p.speculative : null;
-  const t={T:32768,block:128,dtype:"bf16",ssm:4,tp:8,pp:1,pcp:1,dcp:1,lw:0,checkpoints:4,
+  const t={T:32768,block:128,dtype:"bf16",ssm:4,tp:8,pp:1,pcp:1,dcp:1,lw:0,
     ...opts,draft,k:draft?.tokens??0,method:draft?.method??"none"};
   t.idx??=indexFormats(p,t.dtype)[0];
   t.block=effectiveBlock(p,t,t.block);

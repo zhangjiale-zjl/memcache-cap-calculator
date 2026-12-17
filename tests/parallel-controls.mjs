@@ -40,6 +40,10 @@ export function exerciseParallelControls() {
   for (const model of profiles) {
     if (!listed.has(model.name)) continue;
     choose("model", model.name);
+    if(model.kernel){
+      check(!fields.maxNumBatchedTokens.disabled && fields.maxNumBatchedTokens.value===String(model.poolProfiles[0].budget),"默认调度上限");
+      check(fields.retention.querySelector('[value="interval"]').disabled,"拒绝周期性保留");
+    }else check(fields.maxNumBatchedTokens.disabled,"无状态时隐藏分段上限");
     const standaloneDcp = ["mla","sfa","kimi","kimiSfa"].includes(model.kind);
     const kvpp = ["mla","sfa"].includes(model.kind);
     const hasPcp = ["mla","sfa","kimi","kimiSfa","glmHybrid","qsa"].includes(model.kind);
@@ -48,6 +52,12 @@ export function exerciseParallelControls() {
     check(fields.pp.disabled === qwenSmall && degrees("pp").every(n => n <= model.L), "PP");
     if (!fields.pp.disabled) choose("pp", 2);
     choose("model", model.name);
+    if(model.kernel){
+      if(degrees("lw").includes(0))choose("lw",0);
+      choose("pcp",1);
+      choose("dcp",1);
+      choose("pp",1);
+    }
     choose("tp", 2);
     check(fields.dcp.disabled !== standaloneDcp, "独立 DCP");
     if (standaloneDcp) choose("dcp", 2);
@@ -73,7 +83,10 @@ export function exerciseParallelControls() {
     check(choices.join() === "1,2,4,8,16", "TP1 的 PCP 选项");
     for (const n of choices) {
       choose("pcp", n);
-      if (n > 1) check(fields.lw.disabled && +fields.lw.value === 0, "非 Layerwise");
+      if (n > 1){
+        const cpGva=["glmHybrid","kimiSfa"].includes(model.kind);
+        check(fields.lw.disabled!==cpGva && +fields.lw.value===0,"PCP 和 GVA 联动");
+      }
       check(element("cap-dram-keys").textContent !== "—", "PCP" + n + " 容量");
       if (kvpp) {
         check(layout() === before, "PCP" + n + " 完整 KV 块");

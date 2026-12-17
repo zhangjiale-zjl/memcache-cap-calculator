@@ -6,6 +6,7 @@ import {fileURLToPath, pathToFileURL} from "node:url";
 const project = fileURLToPath(new URL("../", import.meta.url));
 const templatePath = "src/ui/index.html";
 const modules = [
+  "src/kv-cache/state.mjs",
   "src/kv-cache/retention.mjs",
   "src/kv-cache/layout.mjs",
   "src/kv-cache/dataset.mjs",
@@ -34,7 +35,7 @@ export async function assembleV2(root = project, {localFsReportHref = ""} = {}) 
     .replaceAll("<", "\\u003c");
   // The bundled modules share a scope, including the ABI helpers.
   const script = sources.map((source, i) => "// " + modules[i] + "\n" +
-    source.replace(/^import \{(?:byteCount|applyStorePolicy|storedBlocks)\} from "(?:\.\.\/abi|\.\/retention)\.mjs";\r?\n\r?\n/m, "").trimEnd());
+    source.replace(/^import \{[\w, ]+\} from "(?:\.\.\/abi|\.\/(?:retention|state))\.mjs";\r?\n/gm, "").trimEnd());
   script.unshift("/* License for included MemCache C++ declarations.\n" + license.trimEnd().replaceAll("*/", "* /") + "\n*/");
   script.push(entry.trimEnd());
   const sections = [

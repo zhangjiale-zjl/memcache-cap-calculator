@@ -1,3 +1,4 @@
+import {recurrentShape, pleStateBytes} from "./state.mjs";
 import {applyStorePolicy} from "./retention.mjs";
 
 const maxTensorParallelSize = 16;
@@ -5,16 +6,15 @@ const maxPrefillContextParallelSize = 16;
 const layouts = {
   "Qwen3-32B":{tp:2,model:"Qwen3-32B-W8A8"}, "MiniMax-M2.5":{tp:8,model:"MiniMax-M2.5-w8a8-QuaRot"},
   "GLM-5.1":{tp:8,dcp:8,model:"GLM-5.1-w4a8"}, "GLM-5.2":{tp:8,model:"GLM-5.2-w4a8"},
-  "GLM-5.3-Flash":{tp:8,method:"mtp",k:3,b:640,model:"GLM-5.3-Flash-w8a8",basis:"mc-glm53-basis"},
+  "GLM-5.3-Flash":{model:"GLM-5.3-Flash-w8a8"},
   "DeepSeek-V4-Flash":{tp:8,method:"mtp",k:1,model:"DeepSeek-V4-Flash-w8a8-mtp",index:"int8"},
   "DeepSeek-V4.1-Flash":{tp:8,method:"dspark",k:5,model:"DeepSeek-V4.1-Flash-w8a8",index:"int8"}
 };
-const pp2={...layouts["GLM-5.3-Flash"],tp:4,pp:2,b:1152,cp:3,basis:"mc-glm53-pp2-basis"};
 const kinds={gqa:"GQA / MHA",mla:"共享 MLA",sfa:"MLA + Indexer",gdn:"GQA + GDN",qsa:"QSA + GDN + PLE",
   kimi:"MLA + KDA",kimiSfa:"SFA + KDA",glmHybrid:"MLA/KPool + KDA",v4:"压缩 MLA + 滑窗",v41:"共享源层 MLA + 滑窗",msa:"GQA + MSA Indexer"};
 const methodLabels={mtp:"MTP",dspark:"DSpark",eagle3:"EAGLE3",dflash:"DFlash"};
 const stateLabels={gdn:"GDN",qsa:"GDN",kimi:"KDA",kimiSfa:"KDA",glmHybrid:"KDA"};
-const indexLabels={glmHybrid:"KPool",msa:"MSA Indexer"};
+const indexLabels={glmHybrid:"KPool Indexer",msa:"MSA Indexer"};
 const labelDtype={bf16:"BF16",fp16:"FP16",int8:"INT8",fp8:"FP8",mxfp8:"MXFP8（32 元素/scale）",li4:"FP4（32 元素/scale）",tq:"TurboQuant 4 bit"};
 const align = (v,q=4096) => Math.ceil(v/q)*q;
 const range = n => Array.from({length:n},(_,i)=>i);
@@ -51,10 +51,10 @@ function modelCapabilities(p,format) {
   return result;
 }
 function sharedAttention(p) {return p.kind==="mla" || p.kind==="sfa";}
-function referenceTp(p) {return Math.min(maxTensorParallelSize,layouts[p.name]?.tp ?? p.tutorialTp ?? 1);}
+function referenceTp(p) {return Math.min(maxTensorParallelSize,p.poolProfiles?.[0]?.tp ?? layouts[p.name]?.tp ?? p.tutorialTp ?? 1);}
 function pcpShardsState(p) {return ["glmHybrid","kimi","kimiSfa","qsa"].includes(p.kind);}
 function pcpSizesFor(p, tp, caps, layerwise) {
-  if (layerwise || caps.pcp === "no") return [1];
+  if ((layerwise && !["glmHybrid","kimiSfa"].includes(p.kind)) || caps.pcp === "no") return [1];
   const sizes = parallelSizesUpTo(maxPrefillContextParallelSize);
   if (pcpShardsState(p)) {
     return sizes.filter(n => p.kh % (tp * n) === 0 && p.vh % (tp * n) === 0);
@@ -72,6 +72,7 @@ function dcpSizesFor(tp,pcp,sparse) {
   if(pcp>1) return [...new Set([1,pcp,tp*pcp])];
   return sparse && tp>1 ? [1,tp] : parallelSizesUpTo(tp);
 }
+const queryAndKeyRows = (p,t) => 2*Math.max(1,p.h/t.tp)*p.d;
 function fullRow(p,t) {
   if (isV4(p)) {
     if(t.dtype==="flashmla")return 288;
@@ -84,7 +85,7 @@ function fullRow(p,t) {
     return ["int8","fp8"].includes(t.dtype)?p.latent+2*p.rope+4*p.latent/128
       :(p.latent+p.rope)*2;
   }
-  const count=2*Math.max(1,p.h/t.tp)*p.d;
+  const count=queryAndKeyRows(p,t);
   return t.dtype==="mxfp8"?count+count/32:count*(["fp8","int8"].includes(t.dtype)?1:2);
 }
 function indexRow(p,t) {
@@ -97,24 +98,23 @@ function indexRow(p,t) {
 function stateShards(p,t) {
   return t.tp*(pcpShardsState(p)?t.pcp:1);
 }
-function stateSize(p,t) {
-  if(!stateful(p)) return 0;
-  const slots=p.kernel-1+t.k;
-  return (slots*(2*p.kh*p.kd+p.vh*p.vd)*p.convBytes+p.vh*p.kd*p.vd*t.ssm)/stateShards(p,t);
-}
+const hybridQuantum=128, mxfpQuantum=512, kpoolIndexRows=16;
 function effectiveBlock(p,t,requested) {
   if(!stateful(p) || !Number.isSafeInteger(requested) || requested<=0) return requested;
-  const pleBytes=p.kind==="qsa" ? p.pleChannels*((p.pleKernel-1)*p.dilation+t.k)*2 : 0;
-  const stateBytes=Math.max(stateSize(p,t),pleBytes);
-  // The MXFP8 planner sizes the payload row; the external KV also stores separate scales.
-  const rowBytes=t.dtype==="mxfp8" ? 2*Math.max(1,p.h/t.tp)*p.d : fullRow(p,t);
-  const minTokens=Math.ceil(stateBytes/rowBytes);
+  // PLE has a private bank. Only GDN constrains QSA page alignment.
+  const stateBytes=recurrentShape(p,t,stateShards(p,t)).bytes;
+  const packed=["int8","fp8"].includes(t.dtype);
   if(p.kind==="glmHybrid"){
-    // Packed KPool uses the smallest aligned page that covers one KDA state.
-    const packed=["int8","fp8"].includes(t.dtype);
-    return align(packed ? minTokens : Math.max(requested,minTokens),128);
+    // C8 caps the page at the first aligned size holding a KDA state.
+    const minTokens=Math.ceil(stateBytes/fullRow(p,t));
+    return align(packed ? minTokens : Math.max(requested,minTokens),Math.max(hybridQuantum,kpoolIndexRows*p.ratio));
   }
-  const kernel=t.dtype==="mxfp8" ? 512 : 128;
+  // Generic hybrid sizing precedes the separate packed scale planes.
+  let rowBytes=fullRow(p,t);
+  if(t.dtype==="mxfp8")rowBytes=queryAndKeyRows(p,t);
+  if(p.kind==="kimiSfa" && packed)rowBytes=p.latent+p.rope;
+  const minTokens=Math.ceil(stateBytes/rowBytes);
+  const kernel=t.dtype==="mxfp8" ? mxfpQuantum : hybridQuantum;
   const page=align(minTokens,Math.max(kernel,requested));
   return align(page,kernel);
 }
@@ -160,7 +160,8 @@ function indexFormats(p, format) {
   if (p.kind === "v4") return [["packed","bf16_state8"].includes(format) ? "fp8" : "int8"];
   if (p.kind === "msa") return [format];
   if (p.kind === "sfa") return ["bf16","fp16","int8","fp8","li4"];
-  if (["glmHybrid","kimiSfa"].includes(p.kind)) return ["bf16","fp16","int8","fp8"];
+  if (p.kind==="glmHybrid") return ["bf16","int8","fp8"];
+  if (p.kind==="kimiSfa") return ["bf16","fp16","int8","fp8"];
   return ["bf16","fp16"];
 }
 function draftParallelSize(draft, tp) {
@@ -179,9 +180,9 @@ function supportsDraft(draft, tp, caps) {
   return draft.h > 0 && draft.d > 0 && (draft.type === "gqa" || (draft.type === "draftWindow" && draft.window > 0));
 }
 function lookupMeasure(p,t){
-  if (isV4(p) || t.draft?.window) return null;
+  if (isV4(p) || stateful(p) || t.draft?.window) return null;
   const base=layouts[p.name];if(!base||t.dtype!=="bf16"||t.pcp!==1||t.kvpp||t.lw||t.method!==(base.method||"none")||t.k!==(base.k||0)||t.idx!==(base.index||(p.indexDim?"bf16":"none"))||(stateful(p)&&t.ssm!==4))return null;
-  const found=[base,...(p.kind==="glmHybrid"?[pp2]:[])].find(v=>t.tp===v.tp&&t.pp===(v.pp||1)&&t.dcp===(v.dcp||1)&&t.block===(v.b||128));
+  const found=[base].find(v=>t.tp===v.tp&&t.pp===(v.pp||1)&&t.dcp===(v.dcp||1)&&t.block===(v.b||128));
   return found||null;
 }
 // Classify the model's KV heads before TP sharding or replication.
@@ -367,20 +368,23 @@ function makeGroups(p,t) {
       shape(s.stage,0,contents,bytes,B*t.dcp,t.kvpp?1:hParts,t.dcp,prefixBlocks(B*t.dcp),{owner:t.kvpp?owner:undefined});
     }
     const shard=stateful(p)?stateShards(p,t):1;
+    const component=stateful(p)?recurrentShape(p,t,shard):null;
     rsets.forEach((set,i)=>{
       const count=local(set,s).length;
-      const checks=Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints));
-      shape(s.stage,i+(p.kind==="glmHybrid"?2:1),[layeredLabel(stateLabels[p.kind],count)],count*stateSize(p,t),B,shard,1,checks,{checkpointed:true});
+      const state={type:stateLabels[p.kind],compression:p.ratio||1,layers:count,...component};
+      shape(s.stage,i+(p.kind==="glmHybrid"?2:1),[layeredLabel(state.type,count)],count*state.bytes,B,shard,1,0,{state});
     });
     if(p.kind==="qsa"){
-      const count=local(p.ple,s).length, span=(p.pleKernel-1)*p.dilation+t.k;
-      shape(s.stage,rsets.length+2,[layeredLabel("PLE 卷积状态",count)],count*p.pleChannels*span*2,B,1,1,Math.min(prefixBlocks(B),Math.ceil(t.T/32768*t.checkpoints)),{checkpointed:true});
+      const count=local(p.ple,s).length;
+      const state={type:"PLE",compression:p.ratio,layers:count,conv:pleStateBytes(p,t),temporal:0,replicated:true};
+      // PLE is replicated in TP. Align-state keys still carry TP rank.
+      shape(s.stage,rsets.length+2,[layeredLabel("PLE 卷积状态",count)],count*state.conv,B,t.tp,1,0,{state});
     }
     if(p.kind==="msa"&&draft&&last){
       shape(s.stage,1,[draftLabel(draft,dLayers)],dLayers*B*Math.max(1,draft.h/t.tp)*draft.d*2*2,B,Math.min(t.tp,draft.h));
     }
   }
-  return applyStorePolicy(list,t);
+  return draft?.type==="external" ? list : applyStorePolicy(list,t);
 }
 function addExternalDraft(p,t,groups) {
   const draft=t.draft;
@@ -400,6 +404,7 @@ function addExternalDraft(p,t,groups) {
   if (fullGroup) {
     fullGroup.bytes+=value;
     describeGroup(fullGroup,[...fullGroup.components,component]);
+    applyStorePolicy(groups,t);
     return;
   }
   // Native Kimi paired SFA keeps the draft backend's 128-token kernel
@@ -408,16 +413,18 @@ function addExternalDraft(p,t,groups) {
     const kernel=draft.blockSize;
     groups.push(describeGroup({stage,id:Math.max(...groups.map(g=>g.id))+1,
       bytes:kernel*draft.layers*elements*bytes, heads:mla(p)?1:heads, dcp:t.dcp, span:kernel,
-      family:"default",...draftWindow(draft,t)},[component]));
+      family:"default",...draftWindow(draft,t)},[component+"（GQA）"]));
     applyStorePolicy(groups,t);
     return;
   }
   groups.push(describeGroup({stage,id:Math.max(-1,...groups.map(g=>g.id))+1,
-    bytes:value,heads,dcp:1,span,blocks:Math.floor(t.T/span),family:"default"},[component]));
+    bytes:value,heads,dcp:1,span,blocks:Math.floor(t.T/span),family:"default"},
+  [p.kind==="kimi" ? component+"（MLA）" : component]));
+  applyStorePolicy(groups,t);
 }
 
 export {
-  maxTensorParallelSize, maxPrefillContextParallelSize, layouts, pp2, kinds, labelDtype, align,
+  maxTensorParallelSize, maxPrefillContextParallelSize, layouts, kinds, labelDtype, align,
   isV4, mla, stateful, modelCapabilities, sharedAttention, referenceTp, pcpShardsState, parallelSizesUpTo,
   pcpSizesFor, dcpSizesFor, effectiveBlock, blockInputError, mainFormats, formatLabel, indexFormats, supportsDraft,
   lookupMeasure, attentionType, makeGroups, addExternalDraft, groupTitle

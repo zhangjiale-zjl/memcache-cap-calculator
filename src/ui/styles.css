@@ -750,6 +750,22 @@ body { margin: 0; min-height: 100vh; }
 #mc-app #mc-group-detail thead th {position:sticky;top:0;background:var(--paper);z-index:1}
 #mc-app #mc-group-detail thead th:first-child {z-index:2}
 #mc-app .mc-window-fields .mc-field {align-content:end}
+#mc-app :is(.mc-state-toolbar,.mc-draft-row) {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+#mc-app .mc-state-toolbar {justify-content:space-between}
+#mc-app .mc-console :is(.mc-state-toolbar,.mc-draft-row) select {width:auto;min-width:8rem;max-width:100%;font-size:12px;min-height:28px;height:30px}
+#mc-app .mc-console .mc-window-fields:has(#mc-batch-field:not([hidden])) {grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr))}
+#mc-app .mc-draft-row .mc-secondary {font-size:12px}
+#mc-app .mc-state-detail {padding:10px 12px;margin:8px 0;border-radius:8px;background:#eff6fc;color:var(--mc-ink);font-size:13px;line-height:1.55;max-height:34dvh;overflow:auto;flex-shrink:0}
+#mc-app .mc-state-detail summary {cursor:pointer;color:var(--mc-accent);font-weight:600;margin-top:3px}
+#mc-app .mc-state-detail dl {display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:6px 0 0}
+#mc-app .mc-state-detail dd {margin:0;overflow-wrap:anywhere;font-family:var(--data)}
+#mc-app #mc-dataset-totals {margin:0 0 10px;font-size:13px}
+#mc-app #mc-group-detail:has(#mc-state-detail[hidden]) .mc-mix {display:none}
+@media(max-width:700px) {
+  #mc-app .mc-console .mc-window-fields:has(#mc-batch-field:not([hidden])) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mc-app #mc-batch-field {grid-column:1/-1}
+  #mc-app .mc-state-detail {font-size:12px}
+}
 @media(max-width:700px) {
   #mc-app .mc-console .mc-window-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
   #mc-app .mc-group-head .mc-secondary::after {content:" · 左右滑动查看各列"}
