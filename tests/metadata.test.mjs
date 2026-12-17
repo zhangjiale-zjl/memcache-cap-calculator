@@ -7,6 +7,7 @@ import {createMemcacheBudget} from "../src/metadata/memcache/budget.mjs";
 import {createDramPoolBudget} from "../src/metadata/memcache/pool.mjs";
 import {align, layouts, makeGroups} from "../src/kv-cache/layout.mjs";
 import {datasetBlocksPerShard, maxPrefixPercent} from "../src/kv-cache/dataset.mjs";
+import {storePlan} from "../src/kv-cache/retention.mjs";
 import {createLocalFsBudget} from "../src/metadata/ubsio/localfs.mjs";
 import {createWCacheBudget} from "../src/metadata/ubsio/wcache.mjs";
 import {formatCost, structureEquation} from "../src/ui/metadata-basis.mjs";
@@ -125,8 +126,8 @@ test("UBSIO release/1.3 按哈希路径存储原始 Value，容量只受磁盘�
 test("数据集只复用完整共享块、保留滑窗与共享前缀内的检查点", () => {
   const length = 1024, span = 128, retained = 2, requestCount = 4, reuseInterval = 2;
   const all = {span, blocks:length / span, variants:[{}]};
-  const window = {...all, blocks:retained};
-  const groups = [all, window, {...window, checkpointed:true}];
+  const window = {...all, blocks:retained, store:storePlan({length,span,window:128,alignment:span})};
+  const groups = [all, window, {...all, blocks:retained, checkpointed:true}];
   const at = (prefixPercent, interval = reuseInterval) =>
     datasetBlocksPerShard(groups, length, {requestCount, reuseInterval:interval, prefixPercent});
   assert.deepEqual(at(0),[32,8,8]);

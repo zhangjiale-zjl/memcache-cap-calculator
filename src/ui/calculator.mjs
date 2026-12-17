@@ -116,7 +116,7 @@ function configureParallel(p,caps,read,changed) {
   const tpOrigin=layouts[p.name]?"实测配置":p.tutorialTp?"教程示例":"结构基线";
   let tpHelp=tpOrigin+"的 TP 初值为 "+referenceTp(p);
   if(caps.tp==="no"){
-    tpHelp=p.kind==="v41" && read("dtype","bf16")==="packed"
+    tpHelp=p.kind==="v41" && read("dtype","bf16")!=="bf16"
       ? "长程 FP4 / 滑窗 FP8 使用 950DT 的缓存布局，当前支持矩阵限定为 TP1"
       : "当前支持矩阵将张量并行度限定为 1";
   }else if(isV4(p)){
@@ -197,6 +197,49 @@ function readCapacity(input, {allowZero = true, integer = false} = {}) {
 }
 const percentOf = (bytes, percent) => bytes * BigInt(percent) / 100n;
 
+function windowOptions(p,t) {
+  const replay=p.kind==="v41", external=Boolean(t.draft?.window);
+  const visible=isV4(p)||external;
+  t.boundedReplay=replay && fields.boundedReplay.value==="on";
+  const active=visible && !t.boundedReplay;
+  const periodic=active && !external;
+  const interval=periodic && fields.retention.value==="interval";
+  const dense=active && fields.retention.value==="none";
+  const prefill=dense && external && !t.lw;
+  part("swa-options").hidden=!visible;
+  part("swa-formula").hidden=!visible;
+  output("swa-description","");
+  for(const [id,name,enabled] of [["replay","boundedReplay",replay],["retention","retention",active],
+    ["interval","interval",interval],["prefill","prefill",prefill]]){
+    part(id+"-field").hidden=!enabled;
+    fields[name].disabled=!enabled;
+  }
+  const custom=fields.retention.querySelector('[value="interval"]');
+  custom.hidden=custom.disabled=external;
+  if(external && fields.retention.value==="interval") fields.retention.value="0";
+  t.retentionInterval=dense ? null : interval ? fields.interval.valueAsNumber : 0;
+  if(prefill && fields.prefill.value) t.prefillStep=fields.prefill.valueAsNumber;
+}
+function describeWindows(groups,t) {
+  const windows=groups.filter(g=>g.window);
+  if(!windows.length)return;
+  const {alignment,lookahead,interval,step}=windows[0].store;
+  const spans=[...new Set(windows.map(g=>g.window+"/"+g.span))].join("、");
+  const policy=t.boundedReplay ? "有界回放开启，主模型和草稿滑窗均由回放重建，私有环形状态不入池。" :
+    windows[0].draftTail ? interval===null ?
+      step ? "按 "+fmt(step)+" token 分块累计各步有物理页的草稿块，末步按实际长度计。" : "GVA 按完整块哈希分配草稿 Key。" :
+      "DSpark 只写入回放时会读取的草稿块，受请求末端和对齐边界共同限制。" :
+    (interval===0 ? "只保留回放边界" : interval===null ? "每个对齐边界保留窗口" : "每 "+fmt(interval)+" token 及回放边界保留窗口")+
+      "，每个窗口取 ceil((W − 1) / B) 块，重叠部分只计一次。";
+  const end=Math.floor(Math.max(0,t.T-lookahead)/alignment)*alignment;
+  const extra=groups.find(g=>g.store?.partialHash)?.store.partialHash;
+  output("swa-description","窗口与块跨度 W/B 为 "+spans+"，联合对齐 A = "+fmt(alignment)+" token。"+
+    policy+"哈希前瞻 "+lookahead+" token，常规写入至 "+fmt(end)+" token。"+
+    (extra ? "可复用尾部另按 "+fmt(extra)+" token 的哈希写入完整页。" : ""));
+  fields.interval.step=fields.interval.min=String(alignment);
+  fields.interval.placeholder=String(alignment);
+  fields.prefill.placeholder=step ? String(step) : "";
+}
 function topo() {
   const p = profiles.get(fields.model.value);
   const tp = +fields.tp.value, pcp = +fields.pcp.value, pp = +fields.pp.value;
@@ -206,6 +249,7 @@ function topo() {
     lw:+fields.lw.value, dtype:fields.dtype.value, idx:fields.idx.value, ssm:+fields.ssm.value,
     draft, method:draft?.method ?? "none", k:draft?.tokens ?? 0, checkpoints, T:quantityValue(fields.sequence)};
   t.block = effectiveBlock(p,t,fields.block.valueAsNumber);
+  windowOptions(p,t);
   return t;
 }
 function optionsFor(p,prefer={},changed="") {
@@ -257,6 +301,9 @@ function keySizeLabel(sizes) {
 const output=(id,value)=>{const el=part(id);if(el.tagName==="OUTPUT")el.value=value;else el.textContent=value;};
 function configureModel(p) {
   const layout = layouts[p.name];
+  fields.retention.value="0";
+  fields.boundedReplay.value="on";
+  fields.interval.value=fields.prefill.value="";
   fields.speculative.checked = Boolean(layout?.method && layout.method === p.speculative?.method);
   fields.block.value = fields.block.defaultValue;
   optionsFor(p, {
@@ -280,6 +327,8 @@ function renderGroupSizes() {
     const [, , valueCell, allocationCell] = rows[index].cells;
     setSize(valueCell, group.net);
     setSize(allocationCell, group.alloc);
+    setSize(rows[index].cells[6], BigInt(group.count)*BigInt(group.net));
+    setSize(rows[index].cells[7], BigInt(group.count)*BigInt(group.alloc));
   });
 }
 function selectGroupUnit(button) {
@@ -315,6 +364,7 @@ function renderBasisGroups(basis, groups) {
 }
 function storageShapes(groups, dramHigh, hasLocalFs, datasetBlocks) {
   const files = new Map();
+  const weighted = datasetBlocks && groups.some(g=>g.store);
   for (const [i, group] of groups.entries()) {
     if (group.count === 0) continue;
     const value = group.region;
@@ -329,7 +379,7 @@ function storageShapes(groups, dramHigh, hasLocalFs, datasetBlocks) {
         file = {...sizes, sequenceKeys: 0, datasetKeys: 0, dramKeys: 0};
         files.set(shape, file);
       }
-      file.sequenceKeys += group.blocks;
+      file.sequenceKeys += weighted ? datasetBlocks[i] : group.blocks;
       if (datasetBlocks) file.datasetKeys += datasetBlocks[i];
       file.dramKeys += Math.floor(dramCount / variantCount) + Number(rank < dramCount % variantCount);
     });
@@ -576,7 +626,7 @@ function renderOverviewWatermark(id, used, capacity) {
 
 function renderBudget({high:dram, full:dramFull}, files, disk, wc, settings, message = "") {
   const hasFs = settings.fs.enabled, hasWc = settings.wc.enabled;
-  const storageReady = (!hasFs || disk) && (!hasWc || wc);
+  const storageReady = files.length===0 || ((!hasFs || disk) && (!hasWc || wc));
   const ready = Boolean(dram && storageReady && !message);
   const landed = Boolean(dram && disk);
   let lower = null;
@@ -586,7 +636,7 @@ function renderBudget({high:dram, full:dramFull}, files, disk, wc, settings, mes
   }
   const meta = ready ? BigInt(dram.meta) + BigInt(lower.extraMeta) : null;
   const local = ready ? BigInt(dram.local) + BigInt(lower.extraLocal) : null;
-  const fsIndex = disk ? BigInt(disk.index) : null;
+  const fsIndex = disk ? BigInt(disk.index) : ready && hasFs ? 0n : null;
   const total = ready ? meta + local + (fsIndex ?? 0n) : null;
   budgetBytes("dram-subtotal",dram ? BigInt(dram.meta) + BigInt(dram.local) : null);
   budgetBytes("disk-meta",landed ? disk.extraMeta : null);
@@ -609,12 +659,12 @@ function renderBudget({high:dram, full:dramFull}, files, disk, wc, settings, mes
     ] : []}
   }, ram, wcBytes);
   const dBlob=dram ? files.reduce((n,f)=>n+BigInt(f.dramKeys)*BigInt(f.value),0n) : null;
-  const fBlob=disk ? files.reduce((n,f,i)=>n+BigInt(disk.counts[i])*BigInt(f.value),0n) : null;
+  const fBlob=disk ? files.reduce((n,f,i)=>n+BigInt(disk.counts[i])*BigInt(f.value),0n) : ready && hasFs ? 0n : null;
   renderOverviewWatermark("dram", dBlob, ram);
   renderOverviewWatermark("fs", fBlob, fsBytes);
   const table=[
     ["dram",ram,dram ? percentOf(ram, fields.high.valueAsNumber) : null,dram?.keys,dramFull?.keys,dBlob],
-    ["fs",fsBytes,fsBytes===null ? null : localFs.limits(fsBytes).high,disk?.keys,disk?.quotaKeys,fBlob]
+    ["fs",fsBytes,fsBytes===null ? null : localFs.limits(fsBytes).high,disk?.keys ?? (fBlob===0n?0:null),disk?.quotaKeys ?? (fBlob===0n?0:null),fBlob]
   ];
   for(const [id,cap,water,count,fullCount,blob] of table) {
     budgetBytes("cap-"+id+"-configured",cap);
@@ -786,10 +836,10 @@ function render(){
   part("estimated-source").href=p.source;part("config-source").href=p.source;part("guide-source").href=p.guide;
   output("basis-model",p.name);
   const architecture=p.kind==="gqa"?attentionType(p):kinds[p.kind];
-  output("count-formula","各物理组单独 4 KiB 对齐，按参考序列各组的 Key 比例分配池容量。");
+  output("count-formula","各物理组单独 4 KiB 对齐，按"+(isV4(p)||t.draft?.window?"数据集去重后":"参考序列")+"各组的 Key 比例分配池容量。");
   const basis=actual&&measured?.basis?measured.basis:"mc-estimated-basis";
   for(const item of root.querySelectorAll("[data-model-layout]"))item.hidden=item.id!==basis;
-  const ref=stateful(p)?"每 32,768 token 按 "+t.checkpoints+" 个循环状态检查点计。":isV4(p)?"滑窗及压缩状态按参考保留策略计。":"";
+  const ref=stateful(p)?"每 32,768 token 按 "+t.checkpoints+" 个循环状态检查点计。":"";
   const draftNote=t.kvpp && t.method==="mtp"
     ? "KVPP 按层分配主模型缓存。末 stage 的 "+t.kvpp+" 个 rank 各写入一份 MTP，未分到主模型层的 rank 只写 MTP。"
     : t.draft?"草稿缓存按实际层数计入末 stage，合并存储时标在对应组内。":"";
@@ -815,11 +865,15 @@ function render(){
       err.textContent = "DRAM 池容量须大于 0，最大为 1,000 PiB（1,048,576,000 GiB），可输入 100T 或 100P。水位应满足 0 ≤ 低水位 < 高水位 ≤ 100。";
     }
     if(t.kvpp && stateful(p))throw Error("KVPP 需要单个完整 MLA/SFA 组。");
+    if(!fields.interval.disabled && !(t.retentionInterval>0))throw Error("请填写正整数保留间隔，单位为 token。");
     const raw=makeGroups(p,t);
     addExternalDraft(p,t,raw);
+    describeWindows(raw,t);
     const groups=priceGroups(layouts[p.name]?.model || p.name,t,raw);activeGroups=groups;
     if(!groups.length){clearPool("本组参数没有有效的物理缓存组。", settings);return;}
-    const samples=groups.flatMap(g=>g.variants);
+    const priced=groups.filter(g=>g.count>0);
+    const examples=priced.length ? priced : groups.filter(g=>g.cacheable!==false);
+    const samples=examples.flatMap(g=>g.variants);
     const total=groups.reduce((s,g)=>s+g.count,0);
     if (dataset) {
       settings.datasetBlocks = datasetBlocksPerShard(groups, t.T, dataset);
@@ -830,18 +884,18 @@ function render(){
       }
     }
     const keySelect=part("key-sample-group"),which=keySelect.value;
-    values(keySelect,groups.map((_,i)=>i),which,i=>groupTitle(groups[i]));
-    part("key-sample-choice").hidden=groups.length<2;showKeySample();
+    values(keySelect,examples.map(g=>groups.indexOf(g)),which,i=>groupTitle(groups[i]));
+    part("key-sample-choice").hidden=examples.length<2;showKeySample();
     renderBasisGroups(basis,groups);
     output("meta",rangeLabel(samples.map(v=>v.meta),fmt));output("local",rangeLabel(samples.map(v=>v.local),fmt));
     output("key-length",rangeLabel(samples.map(v=>v.length),fmt)+" B");
     output("basis-example","Meta "+part("meta").value+" B/Key · Local "+part("local").value+" B/Key，哈希桶按 "+metaCosts.scenario("dram").allowance+" B/Key。");
     for (const [id, bytes] of [["key-value", "net"], ["key-size", "alloc"]]) {
-      const sizes = groups.map(group => group[bytes]);
+      const sizes = examples.map(group => group[bytes]);
       output(id, keySizeLabel(sizes));
       part(id).title = rangeLabel(sizes, value => fmt(value) + " B");
     }
-    output("chunk-keys",stateful(p)||isV4(p)?groups.length+" 个 stage/组条目":"每个逻辑块对应 "+fmt(groups.reduce((n,g)=>n+g.variants.length,0))+" 个物理 Key");
+    output("chunk-keys",stateful(p)||isV4(p)||t.draft?.window?priced.length+" 个入池组":"每个逻辑块对应 "+fmt(groups.reduce((n,g)=>n+g.variants.length,0))+" 个物理 Key");
     const keysPerSequence = fmt(total);
     output("sequence-keys",keysPerSequence);
     output("kv-keys",keysPerSequence);
@@ -853,7 +907,9 @@ function render(){
         sum + BigInt(blocks) * BigInt(groups[i].variants.length) * BigInt(groups[i][size]), 0n);
       budgetBytes("all-sequences-" + name, datasetBytes ?? null);
     }
-    const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,percentOf(dram.bytes,w))) : [null,null,null];
+    const weights = settings.datasetBlocks && groups.some(g=>g.store)
+      ? groups.map((g,i)=>settings.datasetBlocks[i]*g.variants.length) : undefined;
+    const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,percentOf(dram.bytes,w),weights)) : [null,null,null];
     const v = scenarios[1];
     const storageIssue = renderStorage(groups, {high:v, full:scenarios[2]}, settings, dramValid ? "" : err.textContent);
     ["low","high","full"].forEach((name,i)=>{
@@ -863,13 +919,14 @@ function render(){
     const highKeys = v ? fmt(v.keys) : "—";
     output("top-keys",highKeys);output("dram-high-keys",highKeys);
     output("top-meta",v?scenarioMem(v.meta):"—");output("top-local",v?scenarioMem(v.local):"—");
-    const noBlocks = dramValid && !v ? "参考序列还没有可写入的完整块。" : "";
+    const noBlocks = dramValid && !total ? "参考序列还没有可写入的完整块。"+(raw[0].store?"联合对齐 "+fmt(raw[0].store.alignment)+" token，哈希前瞻 "+raw[0].store.lookahead+" token。":"") : "";
     const notice = storageIssue || noBlocks;
     part("summary-notice").hidden = !notice;
     output("summary-notice",notice);
     const tbody=part("groups");tbody.replaceChildren();part("group-empty").hidden=true;
     groups.forEach((g,i)=>{
-      tableRow(tbody,[groupTitle(g),fmt(g.span)+" token","","",v?fmt(v.nums[i]):"—"]);
+      const label=groupTitle(g)+(g.cacheable===false?"（回放重建）":"");
+      tableRow(tbody,[label,fmt(g.span)+" token","","",fmt(g.blocks),fmt(g.count),"","",v?fmt(v.nums[i]):"—"]);
     });
     renderGroupSizes();
     output("announce",notice || (v?"高水位 "+fmt(v.keys)+" 个物理 Key。":err.textContent));
@@ -886,6 +943,9 @@ selectVersion(versions.find(version => version.id === requestedVersion || versio
   ?? versions.find(version => version.id === defaultVersionId));
 form.addEventListener("change", event => {
   const name = event.target.name, p = profiles.get(fields.model.value);
+  if(name==="retention" && fields.retention.value==="interval" && !fields.interval.value){
+    fields.interval.value=fields.interval.min;
+  }
   if (name === "model") configureModel(p);
   else if (event.target.matches("select") || name === "speculative") optionsFor(p,{},name);
   render();

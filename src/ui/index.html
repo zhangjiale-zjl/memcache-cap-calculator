@@ -105,6 +105,29 @@
             <span class="mc-toggle-off" aria-hidden="true">关闭</span><span class="mc-toggle-on" aria-hidden="true">打开</span>
           </label>
         </div>
+        <div id="mc-swa-options" class="mc-param-row" role="group" aria-label="滑窗入池" hidden>
+          <h3 class="mc-row-title">滑窗入池</h3>
+          <div class="mc-row-values mc-window-fields">
+            <label id="mc-replay-field" class="mc-field" title="swa_bounded_replay">
+              有界回放
+              <select name="boundedReplay" aria-label="有界回放"><option value="on">开启</option><option value="off">关闭</option></select>
+            </label>
+            <label id="mc-retention-field" class="mc-field" title="prefix_cache_retention_interval">
+              保留策略
+              <select name="retention" aria-label="滑窗保留策略">
+                <option value="0">回放边界 · 0</option>
+                <option value="none">全部可达 · None</option>
+                <option value="interval">指定间隔</option>
+              </select>
+            </label>
+            <label id="mc-interval-field" class="mc-field" hidden>保留间隔
+              <span class="mc-with-unit"><input type="number" name="interval" aria-label="保留间隔" min="1" step="1" inputmode="numeric"><span class="mc-unit">token</span></span>
+            </label>
+            <label id="mc-prefill-field" class="mc-field" hidden>Prefill 分块
+              <span class="mc-with-unit"><input type="number" name="prefill" aria-label="Prefill 分块" min="1" step="1" inputmode="numeric"><span class="mc-unit">token</span></span>
+            </label>
+          </div>
+        </div>
       </section>
       <div id="mc-errors" class="mc-error" role="alert" hidden></div>
     </form>
@@ -237,8 +260,8 @@
     <p id="mc-group-empty" class="mc-secondary" hidden></p>
           <div class="mc-table-wrap">
             <table class="mc-data">
-              <caption class="mc-sr">每个缓存组或 PP stage 的物理 Key 大小和高水位 Key 数</caption>
-              <thead><tr><th scope="col">分组</th><th scope="col">块跨度</th><th scope="col">KV Value / Key</th><th scope="col">池分配 / Key</th><th scope="col">高水位 Key</th></tr></thead>
+              <caption class="mc-sr">每组单 Key 大小、单序列入池量和 DRAM 高水位 Key 数</caption>
+              <thead><tr><th scope="col">分组</th><th scope="col">块跨度</th><th scope="col">KV Value / Key</th><th scope="col">池分配 / Key</th><th scope="col">单序列块数</th><th scope="col">单序列 Key</th><th scope="col">单序列有效量</th><th scope="col">单序列池分配</th><th scope="col">高水位 Key</th></tr></thead>
               <tbody id="mc-groups"></tbody>
             </table>
           </div>
@@ -351,7 +374,8 @@
         <div><dt>KV Value / Key</dt><dd><code id="mc-value-formula"></code></dd></div>
         <div><dt>分配 / Key</dt><dd><code>A = ⌈Value / 4096⌉ × 4096 B</code></dd></div>
         <div><dt>单序列 KV Cache</dt><dd><code id="mc-sequence-formula">每组 Key 数 = 导出块或检查点数 × 物理分片数，按各 stage 求和。</code></dd></div>
-        <div><dt>总序列 KV Cache</dt><dd>前缀组数取复用间隔与请求总数的较小值。每组保留的完整共享块按前缀组数计，其余块按请求总数计。滑窗按保留的尾部块、循环状态按均匀分布的检查点估算。</dd></div>
+        <div><dt>总序列 KV Cache</dt><dd>共享前缀内哈希覆盖完整的入池块按前缀组数计，其余入池块按请求总数计。前缀组数取复用间隔与请求总数的较小值。循环状态检查点按完整块均匀分布估算。</dd></div>
+        <div id="mc-swa-formula" hidden><dt>滑窗入池</dt><dd id="mc-swa-description"></dd></div>
         <div><dt>容量与水位</dt><dd><code id="mc-count-formula">N = ⌊C × w / A⌋，KV 池占用 = N × A</code></dd></div>
         <div><dt>Meta / Local 元数据</dt><dd><code>Meta = Σ(每个物理 Key 的 Meta B/Key)，Local = Σ(每个物理 Key 的 Local B/Key)</code></dd></div>
       </dl>
@@ -527,7 +551,7 @@
           <code>组 2、3、4 每 Key = 561,152 B × 组内层数（12、11、11）</code>
         </div>
         <p class="mc-secondary">组 0 含 11 层主模型及 1 层 MTP 草稿层。组 1 注册 86,016 B 的 KPool 尾部环形状态，包含 4 个池化位置和 3 个投机位置。该负载下组 1 的入池 Key 数为 0。</p>
-        <div class="mc-source-links"><a href="https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/models/GLM5.3-Flash.html#multi-node-colocated-deployment" target="_blank" rel="noopener noreferrer">vLLM Ascend 部署配置 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/cache_config.py#L342" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/kda.py#L119" target="_blank" rel="noopener noreferrer">KDA 状态布局源码 ↗</a></div>
+        <div class="mc-source-links"><a href="https://docs.vllm.ai/projects/ascend/en/main/tutorials/models/GLM5.3-Flash.html#multi-node-colocated-deployment" target="_blank" rel="noopener noreferrer">vLLM Ascend 部署配置 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/fca2d78ad773a59c9cb11b682373ba5da62c4501/vllm_ascend/models/glm5next/cache_config.py#L379" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/fca2d78ad773a59c9cb11b682373ba5da62c4501/vllm_ascend/models/glm5next/kda.py#L361-L385" target="_blank" rel="noopener noreferrer">KDA 状态布局源码 ↗</a></div>
       </section>
       <section id="mc-glm53-pp2-basis" class="mc-formula-card" data-model-layout hidden
           aria-labelledby="mc-glm53-pp2-basis-heading">
@@ -538,31 +562,7 @@
           <code>每层 KDA / TP 分片（16 个头）= 73,728 B 卷积状态 + 1,048,576 B 循环状态 = 1,122,304 B</code>
         </div>
         <p class="mc-secondary">按 32,768-token 负载的组别比例估算，每个 stage 的组 0、2、3、4 的 Key 数为 196∶84∶84∶84。组 1 的 KPool 尾部状态在两个 stage 分别注册 35,840 B 和 50,176 B，该负载下两组的入池 Key 数均为 0。末次共 896 个物理 Key，池占用 5.7307 GiB。</p>
-        <div class="mc-source-links"><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/patch/platform/patch_mamba_config.py#L123-L142" target="_blank" rel="noopener noreferrer">块长对齐源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/cache_config.py#L342" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/glm5next/kda.py#L119" target="_blank" rel="noopener noreferrer">KDA 状态布局源码 ↗</a></div>
-      </section>
-      <section id="mc-deepseek-basis" class="mc-formula-card" data-model-layout hidden
-          aria-labelledby="mc-deepseek-basis-heading">
-        <h3 id="mc-deepseek-basis-heading">DeepSeek-V4-Flash 配置适用范围</h3>
-        <p class="mc-secondary">按 TP8 · PP1 · DCP1 · B128 的实测布局估算。主模型包含 43 层，另配 1 层 MTP 草稿。容量按 32,768-token 负载下六个缓存组的 Key 比例计算。</p>
-        <div class="mc-basis-equations">
-          <code>MTP 草稿层 · BF16 滑动窗口 KV = 128 × 1 × 512 × 2 = 131,072 B/Key（128 KiB）</code>
-          <code>组 2 · <span data-basis-group="2"></span> = 22 × 131,072 = 2,883,584 B/Key</code>
-          <code>组 3 · <span data-basis-group="3"></span> = (21 + 1) × 131,072 = 2,883,584 B/Key</code>
-        </div>
-        <p class="mc-secondary">MTP 草稿层与 21 个主模型滑窗层共用组 3 的物理 Key 和单个 DRAM Blob。实测样本中，组 3 的 39 个 Key 合计包含 4.875 MiB 的草稿层 KV。</p>
-        <div class="mc-source-links"><a href="https://docs.vllm.ai/projects/ascend/en/main/tutorials/models/DeepSeek-V4-Flash.html" target="_blank" rel="noopener noreferrer">vLLM Ascend 部署配置 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/deepseek_v4/model.py#L113-L142" target="_blank" rel="noopener noreferrer">滑窗缓存规格 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/worker/model_runner_v1.py#L4399-L4416" target="_blank" rel="noopener noreferrer">主模型与草稿模型加载顺序 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/patch/platform/patch_kv_cache_utils.py#L349-L379" target="_blank" rel="noopener noreferrer">交错分组源码 ↗</a></div>
-      </section>
-      <section id="mc-deepseek41-basis" class="mc-formula-card" data-model-layout hidden
-          aria-labelledby="mc-deepseek41-basis-heading">
-        <h3 id="mc-deepseek41-basis-heading">DeepSeek-V4.1-Flash 配置适用范围</h3>
-        <p class="mc-secondary">按 TP8 · PP1 · DCP1 · B128 的布局估算。32,768-token 请求中，组 0 和组 2–12 的物理 Key 数相同，4 KiB 对齐后平均分配 489 KiB/Key。MLA 和滑窗使用 BF16，压缩索引使用 INT8，索引 scale 使用 FP16。</p>
-        <div class="mc-basis-equations">
-          <code>组 0 · <span data-basis-group="0"></span> = (3 × 64 + 128) × (1,024 + 128 + 2) = 369,280 B/Key，分配 372,736 B/Key</code>
-          <code>组 2–11 · <span data-basis-group="2"></span> = 4 × 128 × 512 × 2 = 524,288 B/Key</code>
-          <code>组 12 · <span data-basis-group="12"></span> = 3 × 128 × 512 × 2 = 393,216 B/Key</code>
-        </div>
-        <p class="mc-secondary">组 1 的 FP32 C2 压缩器环形状态注册 393,216 B，计算为 3 × 32 × 1,024 × 4。该负载下组 1 的入池 Key 数为 0。</p>
-        <div class="mc-source-links"><a href="https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/models/DeepSeek-V4.1-Flash.html#multi-node-colocated-deployment" target="_blank" rel="noopener noreferrer">vLLM Ascend 部署配置 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/deepseek_v41/model.py#L510" target="_blank" rel="noopener noreferrer">源层复用源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/models/deepseek_v41/cache_config.py#L181" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a></div>
+        <div class="mc-source-links"><a href="https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/platforms/interface.py#L1174-L1238" target="_blank" rel="noopener noreferrer">块长对齐源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/fca2d78ad773a59c9cb11b682373ba5da62c4501/vllm_ascend/models/glm5next/cache_config.py#L379" target="_blank" rel="noopener noreferrer">缓存分组源码 ↗</a><a href="https://github.com/vllm-project/vllm-ascend/blob/fca2d78ad773a59c9cb11b682373ba5da62c4501/vllm_ascend/models/glm5next/kda.py#L361-L385" target="_blank" rel="noopener noreferrer">KDA 状态布局源码 ↗</a></div>
       </section>
     </section>
   </div>

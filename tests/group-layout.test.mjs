@@ -33,7 +33,7 @@ function pool(version) {
 }
 
 test("所有模型和版本沿用相同的组序、有效字节、分配字节、物理 Key 数与 Key 长度", () => {
-  // 3fe18d9, TP8/PP1, BF16, first index format, 32K tokens. Hidden models use the layout engine directly.
+  // TP8/PP1, BF16, first index format, 32K tokens. Hidden models use the layout engine directly.
   assert.deepEqual(Object.keys(baseline).sort(),models.map(p=>p.name).sort());
   for (const version of versions) {
     const {priceGroups} = pool(version);
@@ -41,7 +41,7 @@ test("所有模型和版本沿用相同的组序、有效字节、分配字节�
       for (const draft of [null,p.speculative]) {
         const {groups,t} = layout(p,{draft});
         const priced = priceGroups(layouts[p.name]?.model ?? p.name,t,groups);
-        const sizes = priced.map(g=>[g.id,g.net,g.alloc,g.count,g.variants[0].length]);
+        const sizes = priced.map(g=>[g.id,g.net,g.alloc,g.count,g.variants[0]?.length ?? 0]);
         const scenario = draft ? "draft" : "base";
         assert.deepEqual(sizes,baseline[p.name][scenario],version.id+" "+p.name+" "+scenario);
         assert.deepEqual(priced.map(groupTitle),groups.map(groupTitle));
@@ -149,7 +149,7 @@ test("索引标签跟随 PP Stage、KVPP Owner 和实际索引字节", () => {
   assert.ok(labels("MiniMax-M3.1-Flash",{pp:fineStages}).every(s=>s==="GQA + MSA Indexer"));
   assert.deepEqual(labels("MiniMax-M3",withDraft("MiniMax-M3")),["GQA + MSA Indexer","EAGLE3 草稿 · 1 层"]);
   assert.deepEqual(labels("MiniMax-M3.1-Flash",withDraft("MiniMax-M3.1-Flash")),
-    ["GQA + MSA Indexer","DSpark 草稿滑动窗口 KV · 5 层"]);
+    ["MSA Indexer","GQA","DSpark 草稿滑动窗口 KV · 5 层"]);
 });
 
 test("KVPP 每个末段 rank 都保存一份 MTP 含索引，主模型按层分摊", () => {
@@ -192,7 +192,7 @@ test("外置草稿只出现在末 stage，合并与独立缓存随布局切换",
   const name = "Kimi-K3";
   assert.equal(labels(name,withDraft(name))[0],"MLA + DSpark 草稿 · 3 层");
   assert.equal(labels(name,withDraft(name,{dcp:defaultTopology.tp})).at(-1),"DSpark 草稿 · 3 层");
-  assert.equal(labels("Kimi-K3.1-Pro",withDraft("Kimi-K3.1-Pro")).at(-1),"DSpark 草稿 · 5 层");
+  assert.equal(labels("Kimi-K3.1-Pro",withDraft("Kimi-K3.1-Pro")).at(-1),"DSpark 草稿滑动窗口 KV · 5 层");
   for (const p of models) {
     const {groups} = layout(p,{pp:twoStages,draft:p.speculative});
     const drafts = groups.filter(g=>/MTP|DSpark|EAGLE3/.test(g.label));
@@ -204,12 +204,14 @@ test("外置草稿只出现在末 stage，合并与独立缓存随布局切换",
 test("V4 按滑动窗口分组分摊草稿层，V4.1 主模型与草稿各自成组", () => {
   const base = ["C4 MLA + Indexer","C128 MLA","滑动窗口 KV","滑动窗口 KV","C4 压缩器状态","C128 压缩器状态"];
   for (const p of models.filter(p=>p.kind==="v4")) {
-    assert.deepEqual(labels(p),base);
+    const [c4,c128,,,state4,state128]=base;
+    const ordered = windows => p.ratios[0]===128
+      ? [c4,c128,state128,...windows,state4] : [c4,c128,...windows,state4,state128];
+    assert.deepEqual(labels(p),ordered(base.slice(2,4)));
     const windows = p.speculative.method === "mtp"
       ? ["滑动窗口 KV","滑动窗口 KV + MTP · 1 层"]
       : ["滑动窗口 KV + DSpark 草稿 · 1 层","滑动窗口 KV + DSpark 草稿 · 2 层"];
-    const [c4,c128,,,state4,state128]=base;
-    assert.deepEqual(labels(p,{draft:p.speculative}),[c4,c128,...windows,state4,state128],p.name);
+    assert.deepEqual(labels(p,{draft:p.speculative}),ordered(windows),p.name);
   }
   for (const p of models.filter(p=>p.kind==="v41")) {
     const plain = labels(p);

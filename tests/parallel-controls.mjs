@@ -9,7 +9,10 @@ export function exerciseParallelControls() {
     if (!condition) failures.push(fields.model.value + " · " + detail);
   }
   function checkGroupNames() {
-    const titles = Array.from(element("groups").rows, row => row.cells[0].textContent);
+    const rows = Array.from(element("groups").rows);
+    const stored = rows.filter(row => row.cells[5].textContent !== "0");
+    const titles = (stored.length ? stored : rows.filter(row => row.cells[2].title !== "0 B"))
+      .map(row => row.cells[0].textContent);
     const choices = element("key-sample-group");
     check(titles.length > 0 && titles.length === choices.length &&
       titles.every((title,i) => title === choices.options[i].text), "Stage 表与 Key 分组名称");

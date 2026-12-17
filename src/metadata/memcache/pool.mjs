@@ -13,8 +13,11 @@ export function createDramPoolBudget(memCache, align) {
     return {key,length,...memCache.perKey(length)};
   }
   function priceGroups(modelName,t,groups){
+    // The connector marks mixed CP spans when the draft is not DCP-sharded.
+    if (!t.lw && t.dcp>1 && groups.some(g=>g.draftTail)) modelName+="@cp-span-v2";
     const multi=new Set(groups.map(g=>g.id)).size>1;
     return groups.map(g=>{
+      if (g.cacheable === false) return {...g,net:0,region:0,alloc:0,variants:[],count:0};
       const join=!!t.lw&&g.dcp>1&&g.heads===1;
       const value=join?align(g.bytes,2 ** 21)*g.dcp:g.bytes;
       const variants=[];
@@ -22,15 +25,14 @@ export function createDramPoolBudget(memCache, align) {
       return {...g,net:g.bytes*(join?g.dcp:1),region:value,alloc:align(value),variants,count:g.blocks*variants.length};
     });
   }
-  function scalePool(gs,budget){
-    const base=gs.reduce((s,g)=>s+g.count*g.alloc,0);
-    if(!base)return null;
-    if(!Number.isSafeInteger(base))throw Error("组表总字节数超出安全整数范围，请缩小参考负载。");
-    const big=BigInt(budget),ref=BigInt(base);
-    const nums=gs.map(g=>Number(big*BigInt(g.count)/ref));
+  function scalePool(gs,budget,weights=gs.map(g=>g.count)){
+    const ref=gs.reduce((s,g,i)=>s+BigInt(weights[i])*BigInt(g.alloc),0n);
+    if(!ref)return {nums:gs.map(()=>0),used:0,meta:0,local:0,keys:0};
+    const big=BigInt(budget);
+    const nums=weights.map(n=>Number(big*BigInt(n)/ref));
     const allocations=gs.map(g=>BigInt(g.alloc));
     let used=allocations.reduce((s,alloc,i)=>s+BigInt(nums[i])*alloc,0n);
-    const residual=gs.map((g,i)=>({i,rem:big*BigInt(g.count)%ref})).filter(x=>x.rem>0n).sort((a,b)=>a.rem===b.rem?a.i-b.i:a.rem>b.rem?-1:1);
+    const residual=weights.map((n,i)=>({i,rem:big*BigInt(n)%ref})).filter(x=>x.rem>0n).sort((a,b)=>a.rem===b.rem?a.i-b.i:a.rem>b.rem?-1:1);
     for (const {i} of residual) {
       if (used + allocations[i] <= big) {
         used += allocations[i];

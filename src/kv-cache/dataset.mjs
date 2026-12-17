@@ -1,3 +1,5 @@
+import {storedBlocks} from "./retention.mjs";
+
 export const maxPrefixPercent = 100;
 
 // At group_size=1, the forward and alternating traversals visit the same
@@ -11,11 +13,9 @@ export function datasetBlocksPerShard(groups, length, {requestCount, reuseInterv
   for (const group of groups) {
     const wholeBlocks = Math.floor(length / group.span);
     const prefixBlocks = Math.floor(prefixLength / group.span);
-    // Windowed groups retain the tail. For checkpoints, estimate their
-    // positions at equal intervals among the completed blocks.
-    let shared = Math.max(0, prefixBlocks - (wholeBlocks - group.blocks));
+    let shared = group.store ? storedBlocks(group.store, prefixLength) : Math.min(prefixBlocks, group.blocks);
     if (group.checkpointed && wholeBlocks > 0) {
-      shared = Math.floor(prefixBlocks * group.blocks / wholeBlocks);
+      shared = Number(BigInt(prefixBlocks) * BigInt(group.blocks) / BigInt(wholeBlocks));
     }
     const blocks = requests * BigInt(group.blocks) - repeated * BigInt(shared);
     totalKeys += blocks * BigInt(group.variants.length);
