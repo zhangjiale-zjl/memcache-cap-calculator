@@ -351,6 +351,49 @@ function configureModel(p) {
     ssm:p.stateBytes ?? 0,...profile,draftTokens:profile.tokens
   });
 }
+// Keep one valid configuration per history entry. Only store inputs, never
+// derived budgets or the dynamically generated options for a particular model.
+let pendingConfig;
+function rememberConfiguration() {
+  const inputs={};
+  for (const [name,field] of Object.entries(fields)) {
+    inputs[name]=field.type==="checkbox" ? field.checked : field.value;
+  }
+  if (!pendingConfig) {
+    queueMicrotask(()=>{
+      history.replaceState({...history.state,mcConfig:pendingConfig},"");
+      pendingConfig=undefined;
+    });
+  }
+  pendingConfig={inputs,version:versionTrigger.dataset.version};
+}
+
+function initializeModel() {
+  const saved=history.state?.mcConfig;
+  const model=profiles.get(saved?.inputs?.model);
+  if (model) fields.model.value=model.name;
+  configureModel(model ?? profiles.get(fields.model.value));
+  if (!model) return;
+
+  // Some options (e.g. DCP and Indexer) exist only after restoring TP and
+  // the KV format. Rebuild them through the regular capability checks.
+  const preferred={};
+  for (const [name,field] of Object.entries(fields)) {
+    const value=saved.inputs[name];
+    if (field.type==="checkbox") {
+      if (typeof value==="boolean") field.checked=value;
+    } else if (typeof value==="string") {
+      if (field instanceof HTMLSelectElement) {
+        preferred[name]=value;
+        if (![...field.options].some(option=>option.value===value)) continue;
+      }
+      field.value=value;
+    }
+  }
+  optionsFor(model,preferred);
+  return saved.version;
+}
+
 function tableRow(parent,values){
   const row=document.createElement("tr");values.forEach((val,i)=>{const cell=document.createElement(i?"td":"th");if(!i)cell.scope="row";cell.textContent=val;row.appendChild(cell);});parent.appendChild(row);
   return row;
@@ -1036,6 +1079,7 @@ function render(){
     });
     renderGroupSizes();
     output("announce",notice || (v?"高水位 "+fmt(v.keys)+" 个物理 Key。":err.textContent));
+    if (dramValid && settings.datasetBlocks && !settings.message) rememberConfiguration();
   }catch(e){clearPool(e.message, settings);err.hidden=false;err.textContent=e.message;}
 }
 for(const family of ["Qwen","GLM","DeepSeek","Kimi","MiniMax"]){
@@ -1043,9 +1087,10 @@ for(const family of ["Qwen","GLM","DeepSeek","Kimi","MiniMax"]){
   for(const p of catalog.filter(p=>p.family===family))node.append(new Option(p.name,p.name));
   if(node.childElementCount) fields.model.appendChild(node);
 }
-configureModel(profiles.get(fields.model.value));
+const savedVersion=initializeModel();
 const requestedVersion = new URLSearchParams(location.search).get("v");
-selectVersion(versions.find(version => version.id === requestedVersion || version.label === requestedVersion)
+selectVersion(versions.find(version => version.id === savedVersion)
+  ?? versions.find(version => version.id === requestedVersion || version.label === requestedVersion)
   ?? versions.find(version => version.id === defaultVersionId));
 form.addEventListener("change", event => {
   const name = event.target.name, p = profiles.get(fields.model.value);
@@ -1066,7 +1111,11 @@ form.addEventListener("keydown", event => {
   render();
 });
 form.addEventListener("focusout", event => {
-  if (event.target.matches("input[data-quantity]")) normalizeQuantity(event.target);
+  const input=event.target;
+  if (!input.matches("input[data-quantity]")) return;
+  const previous=input.value;
+  normalizeQuantity(input);
+  if (input.value!==previous) render();
 });
 form.addEventListener("submit",event=>event.preventDefault());
 part("key-sample-group").addEventListener("change",showKeySample);
@@ -1126,7 +1175,10 @@ root.addEventListener("click", event => {
 function openLinkedSection() {
   if (location.hash.startsWith("#mc-")) revealSection(location.hash)?.scrollIntoView();
 }
-window.addEventListener("hashchange", openLinkedSection);
+window.addEventListener("hashchange", () => {
+  openLinkedSection();
+  render();
+});
 openLinkedSection();
 
 })();

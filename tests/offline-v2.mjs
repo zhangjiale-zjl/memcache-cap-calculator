@@ -600,6 +600,48 @@ function exercisePage(testLargeCapacities, parallel) {
   document.body.append(record);
 }
 
+// Exercise a real document reload. The test keeps its own DOM snapshot
+// outside of the calculator's history entry for an independent comparison.
+async function exerciseReload() {
+  const q=id=>document.getElementById("mc-"+id);
+  const fields=q("form").elements;
+  const snapshot=()=>({
+    version:q("version-trigger").dataset.version,
+    values:Object.fromEntries([...fields].filter(el=>el.name).map(el=>
+      [el.name,el.type==="checkbox" ? el.checked : el.value])),
+    disabled:[...fields].filter(el=>el.disabled).map(el=>el.name),
+    keys:q("sequence-keys").textContent,
+    bytes:["sequence-allocation","all-sequences-allocation","budget-total","host-ram"].map(id=>q(id).title),
+    valid:["errors","storage-error","dataset-error"].every(id=>q(id).hidden)
+  });
+  const key="test-before-refresh";
+  if (performance.getEntriesByType("navigation")[0].type==="reload") {
+    const record=document.createElement("pre");
+    record.id="v2-budget-test-result";
+    record.textContent=JSON.stringify({before:JSON.parse(sessionStorage.getItem(key)),after:snapshot()});
+    document.body.append(record);
+    return;
+  }
+  const change=(name,value)=>{
+    fields[name].value=value;
+    fields[name].dispatchEvent(new Event("change",{bubbles:true}));
+  };
+  change("model","GLM-5.3-Flash");
+  for (const [name,value] of Object.entries({
+    dram:"256",low:"65",high:"85",wcCapacity:"80",fsCapacity:"1024",pcp:"1",tp:"8",pp:"2",
+    dtype:"bf16",idx:"int8",ssm:"4",block:"256",sequence:"16384",requestCount:"11",
+    reuseInterval:"3",prefixPercent:"75",retention:"none",prefixMatchUnit:"64",fork:"shared"
+  })) change(name,value);
+  fields.speculative.click();
+  q("version-trigger").click();
+  document.querySelector('.mc-version-option[data-version="1.3.1"]').click();
+  fields.maxNumBatchedTokens.value="8192";
+  fields.maxNumBatchedTokens.dispatchEvent(new Event("input",{bubbles:true}));
+  sessionStorage.setItem(key,JSON.stringify(snapshot()));
+  await Promise.resolve();
+  location.reload();
+}
+
 async function variant(name, module, edit, version = defaultVersionId, query = "") {
   const root = join(work,name);
   await cp(join(project,"src"),join(root,"src"),{recursive:true});
@@ -607,7 +649,9 @@ async function variant(name, module, edit, version = defaultVersionId, query = "
   if (edit) await appendFile(join(root,"src/metadata/versions",version,module+".mjs"),"\n"+edit+"\n");
   const html = await assembleV2(root);
   const parallel = ["reference","release"].includes(name) ? "(" + exerciseParallelControls.toString() + ")()" : "null";
-  const run = "<script type=\"module\">(" + exercisePage.toString() + ")(" + (name === "reference") + "," + parallel + ");</script>";
+  const scenario = name === "refresh" ? "await (" + exerciseReload.toString() + ")()" :
+    "(" + exercisePage.toString() + ")(" + (name === "reference") + "," + parallel + ")";
+  const run = "<script type=\"module\">" + scenario + ";</script>";
   const file = join(root,"calculator.html");
   await writeFile(file,html.replace("</body>",()=>run+"\n</body>"));
   const initialHash = name === "grow-pending" ? "#mc-fs-observation" : "";
@@ -622,6 +666,15 @@ async function variant(name, module, edit, version = defaultVersionId, query = "
   assert.ok(match,"Calculator failed to finish in offline Chrome: "+name+"\n"+child.stderr);
   return JSON.parse(match[1].replaceAll("&lt;","<").replaceAll("&gt;",">").replaceAll("&amp;","&"));
 }
+
+const refresh=await variant("refresh");
+assert.ok(refresh.before.valid && refresh.before.bytes.every(value=>value.includes(" B")));
+assert.equal(refresh.before.values.model,"GLM-5.3-Flash");
+assert.equal(refresh.before.values.speculative,false);
+assert.equal(refresh.before.values.fork,"shared");
+assert.equal(refresh.before.version,releaseId);
+assert.deepEqual(refresh.after,refresh.before);
+console.log("Verified reload restores model, controls, version, keys and budgets.");
 
 const reference=await variant("reference");
 assert.equal(reference.switcher.before.label, latest.label);
