@@ -98,11 +98,11 @@ GVA Layerwise 可在 GLM-5.3-Flash 和 Kimi-K3.1-Pro 的池化模板中配合 PC
 
 源码基准为 [vLLM-Ascend main 72a3fb8b](https://github.com/vllm-project/vllm-ascend/tree/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c) 和 [vLLM main 57fde4f9](https://github.com/vllm-project/vllm/tree/57fde4f96e41f5f6139b168a713f55d8b842bb1a)。右下角版本切换只选择 MemCache / UBSIO 元数据。
 
-含 KDA 或 GDN 的模型按池化 Prefill 模板载入参数。页面选择器中的「通用」「估算」标明缺少对应池化模板的配置。查看[模型和验收算例](docs/state-checkpoints.md)可核对部署参数、分组、快照位置和容量明细。
+选择 KDA 或 GDN 模型时，页面自动载入该模型的默认参数。优先使用官方池化 Prefill 典配，同时有 A3 和 950DT 典配时默认使用 A3。缺少专用池化典配的模型使用[模型和验收算例](docs/state-checkpoints.md)列出的通用、前缀缓存或估算配置。可直接修改各项参数。
 
 - 请求的 `block_size` 经模型状态大小、KV 行宽和算子约束调整。页面显示生效块长以及哈希粒度。默认开启前缀缓存、分块 Prefill、混合管理器及 align。模型堆叠层数、状态切片数与并行策略共同决定每次快照的物理 Key 数。
 - `max-num-batched-tokens` 是调度上限，支持 2K、4K、8K、16K、32K 和正整数。可用预算小于块长时，调度保留运行状态直到可缓存边界。假定每条请求独占批次、无淘汰和抢占，全部选定的写入均成功。
-- `prefix_cache_retention_interval` 取 0 或 `None`。0 对本地状态按回放和已知分叉边界筛选，`None` 保留符合条件的已生成快照。整块路径消费有效的 Core 边界页，GVA Layerwise 使用非空页表、掩码及对齐的分段末页。阶段明细中的常规、额外、本地可复用及入池位置分别统计。
+- `prefix_cache_retention_interval` 取 0 或 `None`。0 对本地状态按回放和已知分叉边界筛选，`None` 保留符合条件的已生成快照。整块路径消费有效的 Core 边界页，GVA Layerwise 使用非空页表、掩码及对齐的分段末页。在「计算公式与依据」的「核心公式」中展开「状态快照」，可查看 Prefill 分段、常规快照、额外检查点、本地可复用及入池位置。
 - `prefix_match_unit` 留空时采用可入池组跨度的最大公约数。自定义值须整除各跨度并满足索引对齐。Kimi-K3.1-Pro 的 DSpark 原生滑窗使哈希粒度固定为 128。MTP 有 1 token 哈希前瞻，DSpark 为 0。投机候选数影响持久卷积槽位。KDA ReplaySSM 的验证工作区独立于入池张量，由模板与候选设置联动。
 - 前缀调度默认按等长请求独立切分。选择「命中后续算」会按前缀组模拟首次请求、已知分叉及后续恢复。细粒度命中时还可选择「续算并补存分叉点」。历史 KV 的存储复用和状态恢复分别计算。每次计算仅构建有限种分段方案，按请求数批量计数。
 - GLM-5.3-Flash 的 MLA 和 KPool Indexer 共享物理 Key，压缩比例为 4。每压缩行 BF16、INT8 和 FP8 分别为 256、130 和 132 B。组 1 KPool Tail 为设备侧 FP32 环形状态，容量为 4 加候选数。Qwen3.8-Flash-Next 的 QSA 原始环形页常驻设备，PLE 单独入池。
@@ -129,7 +129,7 @@ GVA Layerwise 可在 GLM-5.3-Flash 和 Kimi-K3.1-Pro 的池化模板中配合 PC
 
 ### 缓存组名称
 
-「各 stage 与缓存组」逐组列出单 Key 大小、单序列入池块数、单序列物理 Key 数、有效量、池分配量和高水位 Key 数。「自动 / 字节」同步切换单 Key 和单序列容量的单位。「完整 Key 示例」列出实际入池组。回放重建的窗口在明细中显示零开销。组号沿用缓存布局，允许跳号。
+「各 stage 与缓存组」展示分组、块跨度、KV Value / Key、池分配 / Key 和高水位 Key。「自动 / 字节」同步切换单 Key 有效量和池分配量的单位。「完整 Key 示例」列出实际入池组。回放重建的窗口在明细中显示零开销。组号沿用缓存布局，允许跳号。
 
 | 场景 | 分组示例 |
 | --- | --- |

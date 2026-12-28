@@ -10,7 +10,8 @@ export function exerciseParallelControls() {
   }
   function checkGroupNames() {
     const rows = Array.from(element("groups").rows);
-    const stored = rows.filter(row => row.cells[5].textContent !== "0");
+    check(rows.every(row=>row.cells.length===5), "Stage 只展示五列");
+    const stored = rows.filter(row => Number(row.dataset.sequenceKeys)>0);
     const titles = (stored.length ? stored : rows.filter(row => row.cells[2].title !== "0 B"))
       .map(row => row.cells[0].textContent);
     const choices = element("key-sample-group");
@@ -40,8 +41,20 @@ export function exerciseParallelControls() {
   for (const model of profiles) {
     if (!listed.has(model.name)) continue;
     choose("model", model.name);
+    check(!fields.preset && !element("advanced").querySelector(
+      '#mc-preset, .mc-state-toolbar, [aria-label="载入模型配置"]'
+    ), "模型与并行参数标题旁无机型配置选择器");
     if(model.kernel){
-      check(!fields.maxNumBatchedTokens.disabled && fields.maxNumBatchedTokens.value===String(model.poolProfiles[0].budget),"默认调度上限");
+      const initial=model.poolProfiles[0];
+      check(!fields.tp.title.includes(initial.label),"TP 提示不展示机型配置名称");
+      check(!fields.maxNumBatchedTokens.hasAttribute("list"),"调度上限为纯输入框");
+      check(!fields.maxNumBatchedTokens.disabled && fields.maxNumBatchedTokens.value===String(initial.budget),"默认调度上限");
+      const defaults={tp:initial.tp,pp:initial.pp??1,pcp:initial.pcp??1,dcp:initial.dcp??1,
+        lw:initial.lw??0,dtype:initial.dtype??"bf16",idx:initial.idx,ssm:initial.ssm??model.stateBytes,
+        block:initial.block??128,draftTokens:initial.tokens};
+      for(const [name,value] of Object.entries(defaults)){
+        if(value!=null) check(fields[name].value===String(value),name+" 采用模型默认配置");
+      }
       check(fields.retention.querySelector('[value="interval"]').disabled,"拒绝周期性保留");
     }else check(fields.maxNumBatchedTokens.disabled,"无状态时隐藏分段上限");
     const standaloneDcp = ["mla","sfa","kimi","kimiSfa"].includes(model.kind);

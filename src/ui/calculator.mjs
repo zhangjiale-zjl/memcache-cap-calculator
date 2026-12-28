@@ -113,7 +113,7 @@ function configureParallel(p,caps,read,changed) {
     if(layouts[p.name]?.dcp>1) dcpHelp+=" 本页初值按实测配置取 DCP="+layouts[p.name].dcp+"。";
   }
   fields.dcp.title=fields.dcp.closest("label").title=dcpHelp;
-  const tpOrigin=p.poolProfiles?.[0]?.label??(layouts[p.name]?"实测配置":p.tutorialTp?"教程示例":"结构基线");
+  const tpOrigin=p.poolProfiles?.length?"默认配置":layouts[p.name]?"实测配置":p.tutorialTp?"教程示例":"结构基线";
   let tpHelp=tpOrigin+"的 TP 初值为 "+referenceTp(p);
   if(caps.tp==="no"){
     tpHelp=p.kind==="v41" && read("dtype","bf16")!=="bf16"
@@ -208,7 +208,7 @@ function windowOptions(p,t) {
   part("batch-field").hidden=fields.maxNumBatchedTokens.disabled=!recurrent;
   part("match-field").hidden=fields.prefixMatchUnit.disabled=!recurrent||external;
   part("state-mode").hidden=!recurrent;
-  part("state-formula").hidden=part("state-detail").hidden=part("dataset-totals").hidden=true;
+  part("state-formula").hidden=part("dataset-totals").hidden=true;
   output("effective","");
   const unit=external?t.draft.blockSize:fields.prefixMatchUnit.value.trim()?quantityValue(fields.prefixMatchUnit):t.block;
   const fine=recurrent && (unit<t.block || t.dcp>1);
@@ -333,15 +333,10 @@ function keySizeLabel(sizes) {
   return upper.endsWith(" " + unit) ? lowerValue + "–" + upper : label;
 }
 const output=(id,value)=>{const el=part(id);if(el.tagName==="OUTPUT")el.value=value;else el.textContent=value;};
-function configureModel(p, selected=0) {
+function configureModel(p) {
   const layout = layouts[p.name];
-  const presets=p.poolProfiles??[];
-  const profile=presets[selected]??{};
-  fields.preset.hidden=fields.preset.disabled=!presets.length;
-  fields.preset.replaceChildren();
+  const profile=p.poolProfiles?.[0]??{};
   fields.draftTokens.replaceChildren();
-  if(presets.length)values(fields.preset,[...presets.keys(),"custom"],selected,
-    i=>i==="custom"?"自定义":presets[i].label);
   fields.retention.value=profile.retention===null?"none":"0";
   fields.maxNumBatchedTokens.value=profile.budget??defaultBatchTokens;
   fields.prefixMatchUnit.value="";
@@ -358,6 +353,7 @@ function configureModel(p, selected=0) {
 }
 function tableRow(parent,values){
   const row=document.createElement("tr");values.forEach((val,i)=>{const cell=document.createElement(i?"td":"th");if(!i)cell.scope="row";cell.textContent=val;row.appendChild(cell);});parent.appendChild(row);
+  return row;
 }
 const groupAuto = part("group-auto"), groupBytes = part("group-bytes");
 function renderGroupSizes() {
@@ -371,8 +367,6 @@ function renderGroupSizes() {
     const [, , valueCell, allocationCell] = rows[index].cells;
     setSize(valueCell, group.net);
     setSize(allocationCell, group.alloc);
-    setSize(rows[index].cells[6], BigInt(group.count)*BigInt(group.net));
-    setSize(rows[index].cells[7], BigInt(group.count)*BigInt(group.alloc));
   });
 }
 const visiblePositions=10;
@@ -404,8 +398,8 @@ function renderStateSummary(p,t,groups,dataset,counts){
     "哈希前瞻 "+plan.lookahead+" token。"+local;
   const mode=plan.config.interval===null?"保留已生成快照":"保留可回放边界";
   const flow=t.lw?"GVA 另外写入对齐分段末页。":"整块路径接收 Core 交付的有效边界页。";
-  part("state-formula").hidden=part("state-detail").hidden=false;
-  output("state-description",rule+mode+"。"+flow+"本地状态交付按实际哈希位置去重。");
+  part("state-formula").hidden=false;
+  output("state-description",rule+flow+"按实际哈希位置去重，假设单请求独占批次且无淘汰。");
   output("effective","生效块长 "+fmt(t.block)+" · 哈希 "+fmt(plan.hashBlock)+" token");
   output("state-summary",state.type+" 每份 "+fmt(copies)+" Key · "+mem(bytes)+"，单请求入池 "+groupCount+
     " 份，前缀可共享 "+shared+" 份，数据集去重后 "+unique+" 个 "+state.type+" Key。");
@@ -435,7 +429,6 @@ function renderStateSummary(p,t,groups,dataset,counts){
     const total=valid?" · 去重后 "+fmt(counts[ple]*ranks)+" Key":"";
     line("PLE 卷积状态","入池位置 "+positionText(g.schedule.stored)+" · 每份 "+fmt(ranks)+" Key · "+mem(g.net*ranks)+total);
   }
-  line("计算口径",rule+"单请求独占批次，假设无淘汰。");
   part("dataset-totals").hidden=!valid;
   if(valid)output("dataset-totals","数据集共 "+fmt(batchKeys)+" 个物理 Key · KV 有效量 "+
     part("all-sequences-value").textContent+" · DRAM 分配 "+part("all-sequences-allocation").textContent);
@@ -898,7 +891,7 @@ function renderStorage(groups, dramScenarios, settings, dramIssue) {
 }
 
 function clearPool(reason, settings){
-  part("state-formula").hidden=part("state-detail").hidden=part("dataset-totals").hidden=true;
+  part("state-formula").hidden=part("dataset-totals").hidden=true;
   output("effective","");
   renderBudget({}, [], null, null, settings, reason);
   if (!part("localfs").hidden) clearLocalFs(reason);
@@ -1021,7 +1014,6 @@ function render(){
     const weights = settings.datasetBlocks && groups.some(g=>g.store||g.schedule)
       ? groups.map((g,i)=>settings.datasetBlocks[i]*g.variants.length) : undefined;
     renderStateSummary(p,t,groups,dataset,settings.datasetBlocks);
-    const weightBytes=weights?.reduce((s,n,i)=>s+BigInt(n)*BigInt(groups[i].alloc),0n);
     const scenarios = dramValid ? [low,high,100].map(w=>scalePool(groups,percentOf(dram.bytes,w),weights)) : [null,null,null];
     const v = scenarios[1];
     const storageIssue = renderStorage(groups, {high:v, full:scenarios[2]}, settings, dramValid ? "" : err.textContent);
@@ -1039,12 +1031,8 @@ function render(){
     const tbody=part("groups");tbody.replaceChildren();part("group-empty").hidden=true;
     groups.forEach((g,i)=>{
       const label=groupTitle(g)+(g.cacheable===false?"（回放重建）":"");
-      const cells=[label,fmt(g.span)+" token","","",fmt(g.blocks),fmt(g.count),"",""];
-      if(stateful(p)){
-        const amount=weights?BigInt(weights[i])*BigInt(g.alloc):0n;
-        cells.push(weights?fmt(weights[i]):"—",weightBytes?sharePercent.format(Number(amount)/Number(weightBytes)):"—");
-      }
-      tableRow(tbody,[...cells,v?fmt(v.nums[i]):"—"]);
+      const row=tableRow(tbody,[label,fmt(g.span)+" token","","",v?fmt(v.nums[i]):"—"]);
+      row.dataset.sequenceKeys=g.count;
     });
     renderGroupSizes();
     output("announce",notice || (v?"高水位 "+fmt(v.keys)+" 个物理 Key。":err.textContent));
@@ -1065,11 +1053,7 @@ form.addEventListener("change", event => {
     fields.interval.value=fields.interval.min;
   }
   if (name === "model") configureModel(p);
-  else if (name==="preset" && fields.preset.value!=="custom") configureModel(p,Number(fields.preset.value));
-  else {
-    if(stateful(p) && ["tp","pp","pcp","dcp","lw","block","dtype","idx","ssm","draftTokens","speculative","maxNumBatchedTokens","prefixMatchUnit","retention"].includes(name))fields.preset.value="custom";
-    if(event.target.matches("select") || name==="speculative") optionsFor(p,{},name);
-  }
+  else if (event.target.matches("select") || name==="speculative") optionsFor(p,{},name);
   render();
 });
 form.addEventListener("input", event => {
