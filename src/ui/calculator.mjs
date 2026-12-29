@@ -608,7 +608,7 @@ function showLocalFsCapacity(total, {files, logicalLimit, diskBytes, notice}) {
   budgetBytes("fs-capacity-logical-limit", logicalLimit, localFs.hasWatermark ? "逻辑高水位上限 " : "配置容量上限 ");
   budgetBytes("fs-capacity-directory", total.directory);
   budgetBytes("fs-capacity-total", BigInt(total.blocks) + BigInt(total.directory));
-  budgetBytes("fs-capacity-disk-limit", diskBytes, "文件系统总容量 ");
+  budgetBytes("fs-capacity-disk-limit", diskBytes, localFs.capacityLabel + " ");
 }
 
 const donutPathLength = 100;
@@ -847,7 +847,7 @@ function readStorageSettings() {
     fsInput.removeAttribute("aria-invalid");
   }
   const message = wc.bytes === null ? "WCache 池容量范围为 0～1,000 PiB（1,048,576,000 GiB），以整 GiB 计，可输入 100T 或 100P。"
-    : fs.bytes === null ? "LocalFS 总容量范围为 0～1,000 PiB（1,048,576,000 GiB），可输入 100T 或 100P。" : "";
+    : fs.bytes === null ? "LocalFS " + localFs.capacityLabel + "范围为 0～1,000 PiB（1,048,576,000 GiB），可输入 100T 或 100P。" : "";
   output("storage-error", message);
   part("storage-error").hidden = !message;
   if (part("localfs").hidden === fs.enabled) {
@@ -888,7 +888,7 @@ function renderLocalFs(files, diskBytes, hasDataset) {
       const {quota, high} = localFs.limits(diskBytes);
       results.high = localFs.capacity(files, high, diskBytes);
       results.quota = localFs.hasWatermark ? localFs.capacity(files, quota, diskBytes) : results.high;
-      output("fs-limits", "文件系统总容量 " + mem(diskBytes) + (localFs.hasWatermark ?
+      output("fs-limits", localFs.capacityLabel + " " + mem(diskBytes) + (localFs.hasWatermark ?
         " · 单 slot 逻辑配额 " + mem(quota) + " · 逻辑高水位 " + mem(high) :
         " · LocalSystem 无内置淘汰水位，按盘满估算。"));
       showLocalFsCapacity(results.high, {files, logicalLimit: high, diskBytes, notice: noFiles});

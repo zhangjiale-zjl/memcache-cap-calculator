@@ -567,6 +567,7 @@ function exercisePage(testLargeCapacities, parallel) {
       localTypes:[...q("local-structures").rows].map(row => row.querySelector("code").textContent),
       logicalHeading:q("fs-logical-heading").textContent,
       fsFormula:q("fs-index-formula").textContent, fsQuota:q("fs-quota-formula").textContent,
+      fsCapacityLabel:q("fs-capacity-label").textContent, configLink:q("fs-config-source").getAttribute("href"),
       footerHeading:q("fs-footer-heading").textContent,
       blobSize:q("structure-mem-blob").closest("th").querySelector(".mc-basis-fields").textContent,
       donut:bytes("donut-total"), metaArc:q("arc-meta").getAttribute("stroke-dasharray"),
@@ -679,10 +680,19 @@ console.log("Verified reload restores model, controls, version, keys and budgets
 const reference=await variant("reference");
 assert.equal(reference.switcher.before.label, latest.label);
 assert.ok(reference.switcher.before.metaTypes.includes("MmcLeaseHolders"));
+assert.ok(reference.switcher.before.metaTypes.includes("ValueLruItem"));
+assert.ok(reference.switcher.before.metaTypes.includes("IntrusiveLink"));
+assert.ok(!reference.switcher.other.metaTypes.includes("IntrusiveLink"));
+assert.match(reference.metaEquation,/448 \+ S \+ H$/);
+assert.match(reference.memHistory,/637\.16 B\/Key.*652 和 336 B\/Key/);
 assert.ok(reference.switcher.before.metaTypes.includes("ReadWaitState"));
 assert.ok(reference.switcher.before.localTypes.includes("LocalBlobBackup"));
 assert.ok(!reference.switcher.other.metaTypes.includes("MmcLeaseHolders"));
 assert.ok(!reference.switcher.other.localTypes.includes("LocalBlobBackup"));
+assert.equal(reference.switcher.before.fsCapacityLabel,"LocalFS 可用容量");
+assert.equal(reference.switcher.other.fsCapacityLabel,"LocalFS 总容量");
+assert.ok(reference.switcher.before.configLink.includes(ubsioProfile.revision));
+assert.equal(reference.switcher.other.configLink,null);
 assert.match(reference.switcher.before.logicalHeading, /512 B/);
 assert.doesNotMatch(reference.switcher.other.logicalHeading, /512 B/);
 assert.deepEqual(reference.hiddenModels, ["Qwen3.5-27B", "Qwen3.5-397B-A17B", "Qwen3.6-27B", "Qwen3.6-35B-A3B"]);
@@ -739,10 +749,11 @@ assert.match(reference.kimi.block,/TP 8 · PP 1 · PCP 1 · DCP 1 · 1,024 token
 assert.deepEqual(reference.kimi.fp32,["28,311,552 B","18,723,840 B","18,723,840 B","18,723,840 B"]);
 assert.deepEqual(reference.kimi.bf16,["28,311,552 B","9,679,872 B","9,679,872 B","9,679,872 B"]);
 console.log("Verified parallel controls for " + reference.parallel.models + " models with " + reference.parallel.selections + " selections.");
-assert.deepEqual(reference.ubsioIndex,{label:"1.572 MiB", bytes:"1648194"});
+assert.deepEqual(reference.ubsioIndex,{label:"1.747 MiB", bytes:"1831362"});
 assert.deepEqual(reference.ubsioIndex,reference.fsIndex);
-assert.equal(reference.normal.metadata,7393782);
-assert.equal(reference.normal.host,122413961718);
+assert.equal(reference.normal.fsKeys,5759);
+assert.equal(reference.normal.metadata,8387446);
+assert.equal(reference.normal.host,122414955382);
 assert.equal(reference.normal.metadata,reference.normal.meta + reference.normal.local + reference.normal.ubsio);
 assert.ok(Math.abs(reference.ubsioShare - 100 * reference.normal.ubsio / reference.normal.metadata) < 0.0001);
 assert.deepEqual(reference.capacitySections,["DIV", "DIV"]);
@@ -774,7 +785,7 @@ for (const cell of reference.stageBytesAfterResize.flat()) {
   assert.match(cell.label, /^[\d,]+ B$/);
   assert.equal(cell.label, cell.title);
 }
-assert.deepEqual(reference.fullDetailKeys,[4096,5759]);
+assert.deepEqual(reference.fullDetailKeys,[4096,6396]);
 assert.deepEqual([reference.normal.dramFullKeys,reference.normal.fsFullKeys],reference.fullDetailKeys);
 assert.deepEqual(reference.defaultSequence,{count:"1", landingKeys:"512"});
 const single = reference.singleSequenceOverview;
@@ -849,7 +860,7 @@ assert.deepEqual(reference.fsStructure.costs,["128 + S + H","计入外层","计�
 const [fileIndex, indexedFile, fileRecord, evictionNode] = reference.fsStructure.popovers.map(({declaration})=>declaration);
 assert.equal(fileIndex,"using FileIndex = std::unordered_map<std::string, IndexedFile>;");
 assert.match(indexedFile,/^struct IndexedFile \{[\s\S]*std::atomic<uint32_t> references\{0\};/);
-assert.equal(fileRecord,"struct FileRecord {\n    std::string leaf;\n    uint32_t valueSize{0};\n    uint16_t extraBytes{0};\n};");
+assert.match(fileRecord,/FileRecord\(\) = default;[\s\S]*std::string leaf;\s*uint32_t valueSize\{0\};\s*uint16_t extraBytes\{0\};/);
 assert.match(evictionNode,/^struct FileEvictionNode \{[\s\S]*FileEvictionNode \*previous\{ nullptr \};/);
 assert.deepEqual(reference.fsStructure.popovers.map(({source})=>new URL(source).hash),["#L66","#L59","#L29","#L49"]);
 assert.deepEqual(reference.fsFile.headers, ["KV Blob（V）","文件尾（L + 11 B）","逻辑文件（512 B 对齐）","磁盘块占用（4 KiB 对齐）"]);
@@ -865,7 +876,7 @@ const writeAlignment = 512n;
 assert.equal(logicalFile, (blob + footer + writeAlignment - 1n) / writeAlignment * writeAlignment);
 assert.equal(fileBlocks, (logicalFile + 4095n) / 4096n * 4096n);
 assert.match(reference.fsFile.fileFormula, /文件尾 = \(L \+ 11\) B.*逻辑文件 = align512\(V \+ 文件尾\).*align4096/);
-assert.match(reference.fsFile.quotaFormula, /文件系统总容量 × 90%.*配额 × 90%/);
+assert.match(reference.fsFile.quotaFormula, /自动配额 = 启动时可用容量.*配额 × 90%.*小于可用容量的 99%/);
 
 function assertLocalFsBreakdown(breakdown, dramKeys, fsKeys, diskLimit) {
   const {incrementHidden, incrementHeaders, incrementRows, groups, totals, subtotal, slotIndex,
@@ -878,7 +889,7 @@ function assertLocalFsBreakdown(breakdown, dramKeys, fsKeys, diskLimit) {
 
   const common = BigInt(Math.min(dramKeys, fsKeys)), backendOnly = BigInt(fsKeys) - common;
   assert.deepEqual(groups.map(row => row.map(({bytes}) => BigInt(bytes))),
-    [[160n,48n,318n].map(rate => rate * common), [588n,384n,318n].map(rate => rate * backendOnly)]);
+    [[160n,48n,318n].map(rate => rate * common), [652n,384n,318n].map(rate => rate * backendOnly)]);
   assert.ok(groups.flat().every(({label}) => / Key × .*\/Key = [\d,.]+ (?:[KMGTP]iB|B)$/.test(label)));
   assert.deepEqual(totals.slice(0,3).map(({bytes}) => BigInt(bytes)),
     groups[0].map((cell, i) => BigInt(cell.bytes) + BigInt(groups[1][i].bytes)));
@@ -888,7 +899,7 @@ function assertLocalFsBreakdown(breakdown, dramKeys, fsKeys, diskLimit) {
   assert.equal(slotIndex.bytes, highRow[3].bytes);
 
   assert.equal(breakdown.diskLimit.bytes, String(diskLimit));
-  assert.equal(logicalLimit.bytes, String(diskLimit * 90n / 100n * 90n / 100n));
+  assert.equal(logicalLimit.bytes, String(diskLimit * 90n / 100n));
   const [logical, blocks, directory, total] = disk.map(cell => BigInt(cell.bytes));
   assert.deepEqual(disk.slice(0,3).map(cell => cell.bytes), highRow.slice(0,3).map(cell => cell.bytes));
   assert.equal(logical, BigInt(fsKeys) * logicalFile);
@@ -899,7 +910,7 @@ function assertLocalFsBreakdown(breakdown, dramKeys, fsKeys, diskLimit) {
 const GiB = 2n ** 30n;
 assertLocalFsBreakdown(reference.fsBreakdown, reference.normal.dramKeys, reference.normal.fsKeys, 100n * GiB);
 assert.deepEqual(reference.detailMetrics, {
-  meta:620, local:336, keyLength:"156 B", highKeys:reference.normal.dramKeys,
+  meta:652, local:336, keyLength:"156 B", highKeys:reference.normal.dramKeys,
   diskKeys:reference.normal.fsKeys, diskIndex:"318 B/Key", dramColumns:[5,5,5,5],
   stageOpeners:["mc-group-trigger"]
 });
@@ -1004,7 +1015,7 @@ for (const [i, [input, gib, label]] of [["100T", 102400n, "100 TiB"], ["100P", 1
   assert.equal(BigInt(host.bytes), capacity * 2n + BigInt(metadata.bytes));
   for (const pool of Object.values(summaries)) assert.deepEqual(pool.configured, {label, bytes:String(capacity)});
   assert.equal(summaries.dram.water.bytes, String(capacity * 90n / 100n));
-  assert.equal(summaries.fs.water.bytes, String(capacity * 81n / 100n));
+  assert.equal(summaries.fs.water.bytes, String(capacity * 90n / 100n));
   for (const pool of Object.values(summaries)) {
     assert.ok(Number.isSafeInteger(pool.keys) && pool.keys > 0);
     assert.ok(Number.isSafeInteger(pool.fullKeys) && pool.fullKeys >= pool.keys);
@@ -1041,7 +1052,7 @@ for (const [i, pool] of ["DRAM", "WCache", "LocalFS"].entries()) {
   } else {
     assert.equal(fractional.summary.configured.bytes,String(fractionalBytes));
     const water = ninetyPercent(fractionalBytes);
-    assert.equal(fractional.summary.water.bytes,String(i === 0 ? water : ninetyPercent(water)));
+    assert.equal(fractional.summary.water.bytes,String(water));
   }
 }
 assert.match(reference.shared[0],/MmcMemBlob 256 − 128/);
@@ -1075,14 +1086,14 @@ assert.equal(add.localRows,reference.localRows+1);
 assert.match(add.localTable,/TestTag/);
 assert.match(add.localEquation,/176 \+ S$/);
 
-const remove=await variant("remove-lru","meta-service",`
-metaServiceLayout.allocations = metaServiceLayout.allocations.filter(a=>a.type!=="lru-lists");
-delete metaServiceLayout.types["lru-lists"];`);
-assert.equal(remove.normal.meta-n.meta,-32*n.dramKeys);
+const remove=await variant("remove-blob-node","meta-service",`
+metaServiceLayout.allocations = metaServiceLayout.allocations.filter(a=>a.type!=="blobs-list");
+delete metaServiceLayout.types["blobs-list"];`);
+assert.equal(remove.normal.meta-n.meta,-32*(n.dramKeys+n.fsKeys));
 assert.ok(reference.hasLease && remove.hasLease);
 assert.ok(!released.hasLease);
 assert.equal(remove.metaRows,reference.metaRows-1);
-assert.match(remove.metaEquation,/384 \+ S \+ H$/);
+assert.match(remove.metaEquation,/416 \+ S \+ H$/);
 
 const embedded=await variant("grow-file-record","localfs",
   'localFsLayout.types.FileRecord.members.push({name:"stamp",type:"u64"});');
@@ -1143,8 +1154,7 @@ assert.match(control.blobSize, /sizeof 120 B/);
 assert.match(control.memHistory, /容器堆增量/);
 assert.match(modified.fsHistory, /BuildFilePath/);
 const policy=await variant("release-fs-quota","localfs",`
-localFsLayout.disk.quotaPercent = 60;
-localFsLayout.disk.highPercent = 90;
+localFsLayout.disk.highPercent = 60;
 localFsLayout.disk.footerFixed += 8;`, releaseId, "?v=" + releaseId);
 assert.deepEqual(policy.switcher.other, reference.switcher.before);
 assert.deepEqual(policy.switcher.before, policy.switcher.restored);

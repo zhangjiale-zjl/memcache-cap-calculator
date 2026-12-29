@@ -55,7 +55,7 @@
           <h3 class="mc-row-title">UBSIO</h3>
           <div class="mc-row-values">
               <label class="mc-field" for="mc-wc-capacity" title="填 0 关闭 UBSIO">WCache 池容量<span class="mc-with-unit"><input id="mc-wc-capacity" name="wcCapacity" type="text" data-quantity="capacity" value="50" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="UBSIO WCache 内存池容量（GiB）" aria-errormessage="mc-storage-error"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
-              <label class="mc-field" for="mc-fs-capacity" title="WCache 池容量大于 0 时可配置 LocalFS">LocalFS 总容量<span class="mc-with-unit"><input id="mc-fs-capacity" name="fsCapacity" type="text" data-quantity="capacity" value="100" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="LocalFS 文件系统总容量（GiB）" aria-errormessage="mc-storage-error"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
+              <label class="mc-field" for="mc-fs-capacity" title="WCache 池容量大于 0 时可配置 LocalFS"><span id="mc-fs-capacity-label">LocalFS 可用容量</span><span class="mc-with-unit"><input id="mc-fs-capacity" name="fsCapacity" type="text" data-quantity="capacity" value="100" inputmode="text" enterkeyhint="done" spellcheck="false" autocomplete="off" required aria-label="LocalFS 启动时可用容量（GiB）" aria-errormessage="mc-storage-error"><span class="mc-unit" aria-hidden="true">GiB</span></span></label>
           </div>
         </div>
         <p id="mc-storage-error" class="mc-error" role="alert" hidden></p>
@@ -259,7 +259,7 @@
         </div>
         <div class="mc-utilization-row mc-service-ubsio" data-fs-only>
           <dt id="mc-utilization-fs-label">LocalFS</dt>
-          <dd class="mc-utilization-value"><output id="mc-utilization-fs" aria-labelledby="mc-utilization-fs-label" title="高水位 Blob 容量 / 文件系统总容量">—</output></dd>
+          <dd class="mc-utilization-value"><output id="mc-utilization-fs" aria-labelledby="mc-utilization-fs-label" title="高水位 Blob 容量 / 启动时可用容量">—</output></dd>
           <dd class="mc-utilization-track" aria-hidden="true"><i id="mc-utilization-fs-fill"></i></dd>
         </div>
       </dl>
@@ -497,7 +497,10 @@
         <div class="mc-basis-equations"><code id="mc-fs-index-formula"></code></div>
         <p id="mc-fs-fixed-note" class="mc-secondary" hidden></p>
         <p id="mc-fs-observation" class="mc-secondary" tabindex="-1"></p>
-        <div class="mc-source-links"><a id="mc-fs-report" href="#mc-fs-observation" data-report-href="">LocalFS 索引实测记录</a></div>
+        <div class="mc-source-links">
+          <a id="mc-fs-report" href="#mc-fs-observation" data-report-href="">LocalFS 索引实测记录</a>
+          <a id="mc-fs-config-source" target="_blank" rel="noopener noreferrer" hidden>容量与水位配置 ↗</a>
+        </div>
       </section>
       <section id="mc-fs-basis" class="mc-formula-section mc-formula-divider" aria-labelledby="mc-fs-basis-heading">
         <h3 id="mc-fs-basis-heading">新增 Key 元数据大小</h3>

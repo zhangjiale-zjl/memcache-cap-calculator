@@ -181,7 +181,9 @@ export function renderMetadataBasis(doc, meta, local, fs, {observations}) {
   set("fs-scenario-label", "LocalFS " + scope + "计算");
   set("utilization-heading", fs.hasWatermark ? "存储池高水位" : "存储池预算占用");
   set("utilization-fs-label", fs.hasWatermark ? "LocalFS" : "LocalFS（盘满）");
-  part("utilization-fs").title = scope + " Blob 容量 / 文件系统总容量";
+  set("fs-capacity-label", fs.hasWatermark ? "LocalFS 可用容量" : "LocalFS 总容量");
+  part("fs-capacity").setAttribute("aria-label", "LocalFS " + fs.capacityLabel + "（GiB）");
+  part("utilization-fs").title = scope + " Blob 容量 / " + fs.capacityLabel;
   set("cap-limit-label", fs.hasWatermark ? "淘汰高水位" : "预算上限");
   set("cap-keys-label", fs.hasWatermark ? "高水位物理 Key" : "预算物理 Key");
   set("cap-blob-label", fs.hasWatermark ? "高水位 KV Blob" : "预算 KV Blob");
@@ -192,8 +194,16 @@ export function renderMetadataBasis(doc, meta, local, fs, {observations}) {
   set("fs-block-heading", "磁盘块占用（" + disk.block / 1024 + " KiB 对齐）");
   set("fs-environment", "单机、单 slot、单副本，按 " + disk.block / 1024 + " KiB ext4 估算。");
   set("fs-file-formula", "文件尾 = (" + footerSize + ") B，逻辑文件 = " + logical + "，数据块 = align" + disk.block + "(逻辑文件)");
-  set("fs-quota-formula", fs.hasWatermark ? "配额 = ⌊文件系统总容量 × " + disk.quotaPercent + "%⌋，高水位 = ⌊配额 × " + disk.highPercent + "%⌋" :
-    "LocalSystem 按磁盘空间写入。按配置容量估算可驻留上限，计入文件数据块与两级目录。");
+  const quotaRule = fs.hasWatermark
+    ? "自动配额 = 启动时可用容量，高水位 = ⌊配额 × " + disk.highPercent + "%⌋。"
+    : "LocalSystem 按磁盘空间写入。按配置容量估算可驻留上限，计入文件数据块与两级目录。";
+  const configRule = disk.configSource ? "页面按 capacity_in_gb = 0、单 slot 估算。显式配额按整 GiB 配置，须小于可用容量的 " +
+    disk.capacityLimitPercent + "%。默认每 " + disk.checkIntervalSeconds + " 秒检查淘汰水位。" : "";
+  set("fs-quota-formula", quotaRule + configRule);
+  const config = part("fs-config-source");
+  config.hidden = !disk.configSource;
+  if (disk.configSource) config.href = sourceUrl(fsAbi, disk.configSource);
+  else config.removeAttribute("href");
   const index = fs.model.scenario("file");
   set("fs-index-formula", "索引 = (" + formatCost(index, true) + ") B/Key");
   const fsCommit = doc.createElement(fsAbi.source ? "a" : "span");

@@ -2,6 +2,12 @@
 
 本目录对应 [MemCache v1.3.1](https://gitcode.com/Ascend/memcache/commit/9922c255e915f0af42545ee8056878abb49ac7c5) 与 [UBSIO release/1.3](https://gitcode.com/openeuler/ubs-io/commit/ac2485528f6a33e7ad579ad3cbc0234b4c151a74)。
 
+## 发行时间与依赖配对
+
+[官方 Release](https://gitcode.com/Ascend/memcache/releases/tag/v1.3.1) 标注 2026-11-14。[发行列表 API](https://api.gitcode.com/api/v5/repos/Ascend/memcache/releases?per_page=100) 的 `created_at` 为 `2026-11-14T11:26:18+08:00`，没有单独的 `published_at`。标签和 Release 的 `target_commitish` 均对应 `9922c255e915f0af42545ee8056878abb49ac7c5`，提交时间为 `2026-11-09T21:20:18+08:00`。
+
+[构建依赖](https://gitcode.com/Ascend/memcache/blob/9922c255e915f0af42545ee8056878abb49ac7c5/cmake/config_ubsio.cmake#L35) 指定 `release/1.3`。其第一父链在发行日之前最近的合入为 `ac248552`（2026-11-03 19:57:03 +08:00），与 UBSIO 的 `v1.3` 标签指向一致。下一次合入为 [58709db5](https://gitcode.com/openeuler/ubs-io/commit/58709db53c816f3efeed92cad6381ef204064e10)（2026-12-14 11:48:52 +08:00）。发行日内任一时刻的分支快照均相同。
+
 | 记录 | 取得方式 |
 | --- | --- |
 | [MemCache AArch64 sizeof](memcache-9922c255-aarch64-abi0.sizeof) | GCC 15.2 AArch64 交叉编译，glibc 2.43 头文件，libstdc++ ABI 0 |

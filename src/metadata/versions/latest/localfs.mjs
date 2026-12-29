@@ -7,9 +7,19 @@ export const localFsLayout = {
       probe: {header:"file_eviction_policy.h", type:"FileRecord"},
       source: fileIndexHeader + "#L29",
       note: "extraBytes 含原始 Key、文件尾和直写填充。叶目录名使用短字符串内联存储。",
-      related: [["写入预留", "ubsio-boostio/src/underfs/local_system.cpp#L380"],
+      related: [["写入预留", "ubsio-boostio/src/underfs/local_system.cpp#L384"],
         ["索引登记", "ubsio-boostio/src/underfs/lru_eviction_policy.cpp#L111"]],
       declaration: `struct FileRecord {
+    FileRecord() = default;
+
+    FileRecord(std::string path, uint32_t valueSize, uint16_t extraBytes) noexcept
+        : leaf(std::move(path)), valueSize(valueSize), extraBytes(extraBytes) {}
+
+    uint64_t GetFileSize() const noexcept
+    {
+        return static_cast<uint64_t>(valueSize) + extraBytes;
+    }
+
     std::string leaf;
     uint32_t valueSize{0};
     uint16_t extraBytes{0};
@@ -54,5 +64,7 @@ export const localFsLayout = {
   // The six-character leaf is inline. Only the outer node has an allocation.
   allocations: [{type: "FileIndexNode", owners: {file: 1}, keyCopies: 1, bucketAllowance: 14}],
   disk: {keyInFooter: true, footerFixed: 11, writeAlignment: 512, block: 4096, firstDirectories: 256, leafDirectories: 1048576,
-    quotaPercent: 90, highPercent: 90, source: "ubsio-boostio/src/underfs/local_system.cpp"}
+    capacityLimitPercent: 99, maxCapacityGiB: 0x7fffffff, highPercent: 90, checkIntervalSeconds: 10,
+    source: "ubsio-boostio/src/underfs/local_system.cpp#L910",
+    configSource: "ubsio-boostio/src/config/bio_config_instance.h#L113"}
 };

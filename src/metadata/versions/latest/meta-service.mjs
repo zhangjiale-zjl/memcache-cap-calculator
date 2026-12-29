@@ -1,52 +1,70 @@
-// MemCache C++ declarations. Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+// MemCache C++ declarations. Copyright (c) Huawei Technologies Co., Ltd. 2025-2026. All rights reserved.
 // These declarations are licensed under Mulan PSL v2. See licenses/MulanPSL-2.0.txt.
 
 const metaKey = {dram: 1, shared: 1, backend: 1};
 const metaBlob = {dram: 1, shared: 2, backend: 1};
-const metaDramBlob = {dram: 1, shared: 1};
+const lruHeader = "mmc_meta_container_lru.cpp";
+const lruType = "MmcMetaContainerLRU<std::string_view, MmcMemObjMetaPtr>";
 
 export const metaServiceLayout = {
   name: "MetaService",
   leaseNote: "每个 Blob 内联 2 个租约持有者。第 3 个触发向量分配，回落至 2 个时释放。",
   types: {
     "meta-map": {
-      name: "metaMap_", kind: "哈希节点", size: 64, align: 8,
-      probe: {header:"mmc_meta_container_lru.cpp", type:"HashNode<decltype(MmcMetaContainerLRU<std::string_view, MmcMemObjMetaPtr>::metaMap_)>"},
-      note: "哈希节点内嵌 string_view 和 ValueLruItem，指向对象持有的 Key。",
-      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L63",
-      related: [["容器实例化", "src/memcache/csrc/meta_service/mmc_meta_manager.h#L345"]],
-      declaration: `using Key = std::string_view;
-using LruKeyList = std::list<const Key *>;
-struct ValueLruItem {
-    Value value_;
-    typename LruKeyList::iterator lruIter_;
-    uint64_t accessSequence_;
-    MediaType mediaType_;
-    bool lazy_ = false;
-};
-
-std::unordered_map<Key, ValueLruItem> metaMap_;`
+      name: "metaMap_", kind: "哈希节点",
+      probe: {header:lruHeader, type:"HashNode<decltype(" + lruType + "::metaMap_)>"},
+      note: "节点保存 Key 视图、内嵌 ValueLruItem 和缓存哈希。字符区由元数据对象持有。",
+      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L136",
+      related: [["容器实例化", "src/memcache/csrc/meta_service/mmc_meta_manager.h#L987"]],
+      declaration: "using Key = std::string_view;\nstd::unordered_map<Key, ValueLruItem> metaMap_;",
+      members: [{name:"next", type:"pointer"}, {name:"keyView", type:"pointer", count:2},
+        {name:"value", type:"lru-item"}, {name:"cachedHash", type:"u64"}]
     },
-    "lru-lists": {
-      name: "lruLists_", kind: "链表节点", size: 24, align: 8,
-      probe: {header:"mmc_meta_container_lru.cpp", type:"ListNode<std::remove_extent_t<decltype(MmcMetaContainerLRU<std::string_view, MmcMemObjMetaPtr>::lruLists_)>>"},
-      note: "DRAM 驻留时，链表节点保存哈希表中 Key 视图的地址。",
-      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L84",
-      declaration: "using LruKeyList = std::list<const Key *>;\nLruKeyList lruLists_[MEDIA_NONE];"
+    "lru-item": {
+      name: "ValueLruItem", size: 80, align: 8,
+      probe: {header:lruHeader, type:lruType + "::ValueLruItem"},
+      note: "每个节点内含主链、未固定链和已固定链的三对指针。仅 SSD 驻留时也保留这些字段。",
+      source: "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L93",
+      related: [["挂链", "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L405"],
+        ["摘链与删除", "src/memcache/csrc/meta_service/mmc_meta_container_lru.cpp#L271"]],
+      embedded: ["intrusive-link"],
+      declaration: `struct MainLinkTag : IntrusiveLink {};
+struct NonPinnedLinkTag : IntrusiveLink {};
+struct PinnedLinkTag : IntrusiveLink {};
+
+struct ValueLruItem : MainLinkTag, NonPinnedLinkTag, PinnedLinkTag {
+    Value value_;
+    const Key *keyPtr_{nullptr};
+    uint64_t accessSequence_{0};
+    MediaType mediaType_{MEDIA_NONE};
+    bool lazy_{false};
+};`
+    },
+    "intrusive-link": {
+      name: "IntrusiveLink", note: "每组含前驱和后继各一个指针。链表哨兵和计数按分片持有。",
+      probe: {header:"mmc_intrusive_list.h", type:"IntrusiveLink"},
+      source: "src/memcache/csrc/common/mmc_intrusive_list.h#L21",
+      members: [{name:"prev", type:"pointer"}, {name:"next", type:"pointer"}],
+      declaration: `struct IntrusiveLink {
+    IntrusiveLink *prev{nullptr};
+    IntrusiveLink *next{nullptr};
+};`
     },
     "mem-obj-meta": {
-      name: "MmcMemObjMeta", size: 128, align: 8,
+      name: "MmcMemObjMeta", size: 144, align: 8,
       probe: {header:"mmc_mem_obj_meta.h", type:"MmcMemObjMeta"},
-      note: "每个对象持有一份 Key。按空 sessionId、无并发读等待的稳态计算。",
-      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L244",
-      related: [["Key 赋值", "src/memcache/csrc/meta_service/mmc_meta_manager.cpp#L2526"],
-        ["读等待与释放", "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L187"]],
+      note: "每个对象持有一份 Key。软固定引用计数、过期时间和 TTL 常驻。空会话且无读等待时按此结构计费。",
+      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L406",
+      related: [["Key 赋值", "src/memcache/csrc/meta_service/mmc_meta_manager.cpp#L2768"],
+        ["读等待与释放", "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L326"]],
       declaration: `class MmcMemObjMeta : public MmcReferable {
 private:
     std::string sessionId_;
     uint8_t priority_{0};
     uint8_t numBlobs_{0};
-    std::atomic<bool> keepSsdOnEvict_{false};
+    std::atomic<uint32_t> softPinRefCount_{0};
+    std::atomic<uint64_t> softPinExpireAtMs_{0};
+    std::atomic<uint64_t> softPinTtlMs_{0};
     std::list<MmcMemBlobPtr> blobs_;
     uint64_t size_{0};
     std::mutex mutex_;
@@ -59,7 +77,7 @@ private:
       name: "blobs_", kind: "链表节点", size: 24, align: 8,
       probe: {header:"mmc_mem_obj_meta.h", type:"ListNode<decltype(MmcMemObjMeta::blobs_)>"},
       note: "每个 Blob 副本持有一个链表节点。",
-      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L248",
+      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L412",
       declaration: "using MmcMemBlobPtr = MmcRef<MmcMemBlob>;\nstd::list<MmcMemBlobPtr> blobs_;"
     },
     "mem-blob": {
@@ -114,7 +132,7 @@ private:
       name: "ReadWaitState", size: 56, align: 8,
       note: "同一 Key 的并发等待者共用一份，最后一位退出时释放。稳态按 0 B 计。",
       probe: {header:"mmc_mem_obj_meta.h", type:"MmcMemObjMeta::ReadWaitState"},
-      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L239",
+      source: "src/memcache/csrc/entities/mmc_mem_obj_meta.h#L401",
       declaration: `struct ReadWaitState {
     std::condition_variable cv;
     std::size_t waiterCount{0};
@@ -123,7 +141,6 @@ private:
   },
   allocations: [
     {type: "meta-map", owners: metaKey, bucketAllowance: 12},
-    {type: "lru-lists", owners: metaDramBlob},
     {type: "mem-obj-meta", owners: metaKey, keyCopies: 1},
     {type: "blobs-list", owners: metaBlob},
     {type: "mem-blob", owners: metaBlob},

@@ -1,10 +1,11 @@
-baseline latest memcache 46092f2a069804f6369960e57baf4cb4d8a9ad63
+baseline latest memcache 5c6f24a39991ff51c3fe92263cb6742f40395490
 abi 0
 pointer 8
 platform x86_64 glibc 2.43
-meta-map 64 8
-lru-lists 24 8
-mem-obj-meta 120 8
+meta-map 112 8
+lru-item 80 8
+intrusive-link 16 8
+mem-obj-meta 136 8
 blobs-list 24 8
 mem-blob 120 8
 lease-manager 48 8

@@ -10,7 +10,7 @@
 
 - **模型与 KV 布局**：模型列表覆盖 Qwen、DeepSeek、GLM、Kimi、MiniMax。计算器按模型能力表筛选 MemCache 入池路径，非 Layerwise 与 GVA Layerwise 均明确不支持的模型自动隐藏。仅有一种可用路径时自动选定该路径。能力表标为待验证或未标注的路径按模型配置静态估算。
 - **完整并行与推理参数**：支持 `TP` / `PP` / `PCP` / `DCP` / `KVPP` 并行策略、自定义 `block_size`、**数据集序列长度、复用间隔、前缀复用率和请求总数**、多种 KV/索引精度（BF16、FP16、INT8、FP8、MXFP8、FP4、TurboQuant 4-bit）以及投机推理（MTP、DSpark、EAGLE3）。
-- **三池超大容量与多级联合建模**：DRAM 池、WCache 池与 LocalFS 总容量均支持最高 **1,000 PiB（`1,048,576,000 GiB`）**，支持 `G/GB/GiB`、`T/TB/TiB`、`P/PB/PiB` 单位输入并自动换算为 `GiB`；底层采用 `BigInt` 精确整字节计算，覆盖淘汰水位、4 KiB 池对齐分配、高水位/池满物理 Key 与各 PP Stage / 缓存组明细（自适应 `KiB / MiB / GiB` 展示）。
+- **三池超大容量与多级联合建模**：DRAM 池、WCache 池与 LocalFS 容量的估算范围均支持最高 **1,000 PiB（`1,048,576,000 GiB`）**，支持 `G/GB/GiB`、`T/TB/TiB`、`P/PB/PiB` 单位输入并自动换算为 `GiB`；底层采用 `BigInt` 精确整字节计算，覆盖淘汰水位、4 KiB 池对齐分配、高水位/池满物理 Key 与各 PP Stage / 缓存组明细（自适应 `KiB / MiB / GiB` 展示）。
 - **一体式总览仪表盘**：右侧总览按关注优先级呈现**内存预算开销**与**元数据预算开销**双 KPI、三栏 **KV Cache**（`单 Key` / `单序列` / `总序列`）、**元数据内存构成 SVG 环形图**以及 **DRAM / LocalFS 存储池高水位进度条**。
 - **源码级元数据开销与四页签公式面板**：依据 C++ 结构体对齐与堆分配档位估算 `MetaService`、`LocalService` 和 `LocalFS` 文件索引的元数据内存（内存预算 = DRAM 池 + WCache 池 + 三项元数据之和）。底部「计算公式与依据」提供 **`核心公式` / `MemCache 元数据` / `UBSIO LocalFS` / `推算口径`** 四个平级页签，支持键盘切换、锚点跳转、宽屏双栏结构表、落盘增量与磁盘占用明细及历史实测对照。
 
@@ -18,7 +18,7 @@
 
 刷新页面时，计算器从当前标签页的浏览历史记录恢复上一次有效的模型、表单参数和元数据版本，并重新计算容量与预算。各标签页可以独立调参。直接打开新链接时使用模型默认配置，链接中的 `?v=` 指定初始元数据版本。
 
-右下角可切换 MemCache / UBSIO 元数据基线。默认 `latest-12-14` 使用 MemCache `master`（`46092f2a`）与 UBSIO `develop`（`3e66890d`）。日期由 MemCache 的提交日期 2026-12-14 派生。`v1.3.1` 对应 MemCache 标签 `v1.3.1`（`9922c255`）和 UBSIO 分支 `release/1.3`（`ac248552`）。切换会保留表单参数并重算总览、明细和公式。离线文件和在线页面均可用 `?v=v1.3.1` 或 `?v=1.3.1` 指定发布版。
+右下角可切换 MemCache / UBSIO 元数据基线。默认 `latest-12-28` 使用 MemCache `master`（`5c6f24a3`）与 UBSIO `develop`（`279f063d`）。日期由 MemCache 的提交日期 2026-12-28 派生。`v1.3.1` 对应 MemCache 标签 `v1.3.1`（`9922c255`）和 UBSIO 分支 `release/1.3`（`ac248552`）。切换会保留表单参数并重算总览、明细和公式。离线文件和在线页面均可用 `?v=v1.3.1` 或 `?v=1.3.1` 指定发布版。
 
 「数据集」采用 happy-infer `prefix_cache_generation` 的 `group_size=1` 口径。序列长度、复用间隔、前缀复用率、请求总数分别对应 `tokens`、`num_diff_prefix`、`fraction`、`num_prompts`。实际使用的前缀组数取复用间隔与请求总数的较小值，组内请求共享指定比例的前缀 token，其余 token 按独立后缀估算。
 
@@ -65,19 +65,21 @@ npx wrangler deploy
 | `WCache > 0` 且 `LocalFS = 0` | MemCache DRAM + UBSIO WCache | WCache 容量计入内存预算，不计 LocalFS 落盘与文件索引 |
 | `WCache > 0` 且 `LocalFS > 0` | MemCache DRAM + UBSIO WCache + LocalFS | 完整多级缓存，计入落盘文件数据块、目录及常驻文件索引 |
 
+页面的容量输入上限用于规模估算。UBSIO 单进程的 `ubsio.mem.size_in_gb` 上限为 3072 GiB。实际部署需按进程核对。[配置范围](https://gitcode.com/openeuler/ubs-io/blob/279f063d2662e94806f897c4828cdabce340279e/ubsio-boostio/src/config/bio_config_instance.cpp#L79)
+
 ### 元数据与落盘预算
 
 以下为 156 B 物理 Key 的常驻预算，单位为 B/Key。MemCache 采用 AArch64、libstdc++ ABI 0、每种介质单副本、空会话 ID、写租约已释放的常规配置。LocalFS 按单 slot 计算，两个服务采用聚合 SSD 元数据。共有行包含两份 Blob，仅 SSD 行按 DRAM 淘汰后的状态计算。表内两列服务费用之和再加 LocalFS 常驻文件索引即为该状态的总费用。
 
-| 驻留状态 | latest-12-14 MetaService | latest-12-14 LocalService | v1.3.1 MetaService | v1.3.1 LocalService |
+| 驻留状态 | latest-12-28 MetaService | latest-12-28 LocalService | v1.3.1 MetaService | v1.3.1 LocalService |
 | --- | ---: | ---: | ---: | ---: |
-| 仅 DRAM | 620 | 336 | 924 | 320 |
-| DRAM 与 SSD 共有 | 780 | 384 | 1,100 | 368 |
-| 仅 SSD | 588 | 384 | 588 | 368 |
+| 仅 DRAM | 652 | 336 | 924 | 320 |
+| DRAM 与 SSD 共有 | 812 | 384 | 1,100 | 368 |
+| 仅 SSD | 652 | 384 | 588 | 368 |
 
-`latest-12-14` 的 MetaService 用 `MmcMemObjMeta::key_` 持有 Key，哈希表保存 `string_view`，LRU 节点保存视图地址。反向索引的三个链指针内嵌在 Blob 中。最多两个租约持有者使用内联数组。并发读等待状态在最后一位等待者退出时释放。LocalService 向量元素为 48 B 的 `LocalBlobBackup`，包含描述符和会话字符串对象。详细分项见[布局与堆测量](evidence/latest/README.md)。
+`latest-12-28` 的 MetaService 用 `MmcMemObjMeta::key_` 持有 Key，哈希表保存 `string_view`，112 B 的哈希节点内含三组 LRU 链接，144 B 的对象内含软固定计数与时间字段。反向索引的三个链指针内嵌在 Blob 中。最多两个租约持有者使用内联数组。并发读等待状态在最后一位等待者退出时释放。LocalService 向量元素为 48 B 的 `LocalBlobBackup`，包含描述符和会话字符串对象。详细分项见[布局与堆测量](evidence/latest/README.md)。
 
-`latest-12-14` 的 LocalFS 对 156 B Key 计 318 B/文件的常驻索引。写入预留长度为 `align512(Value + Key 长度 + 11 B)`，数据块按文件逐个向上对齐到 4 KiB。单 slot 配额占文件系统总容量的 90%，高水位占配额的 90%。WCache 默认水位为 0，落盘并排空后，主机预算使用配置的池容量及常驻文件索引。[LocalFS 写入](https://gitcode.com/openeuler/ubs-io/blob/3e66890db7f3981ac1e2abc429f6c9cef7a0d3b9/ubsio-boostio/src/underfs/local_system.cpp#L380)
+`latest-12-28` 的 LocalFS 对 156 B Key 计 318 B/文件的常驻索引。写入预留长度为 `align512(Value + Key 长度 + 11 B)`，数据块按文件逐个向上对齐到 4 KiB。LocalFS 输入框填写服务启动时的文件系统可用空间。默认 `ubsio.underfs.local.capacity_in_gb = 0`，单 slot 自动使用全部可用空间作为逻辑配额，高水位为配额的 90%。页面填 0 表示关闭 LocalFS。手工指定 UBSIO 配额时，所有 slot 的总配额必须严格小于启动可用空间的 99%。[配额计算](https://gitcode.com/openeuler/ubs-io/blob/279f063d2662e94806f897c4828cdabce340279e/ubsio-boostio/src/underfs/local_system.cpp#L910) WCache 默认水位为 0，落盘并排空后，主机预算使用配置的池容量及常驻文件索引。[LocalFS 写入](https://gitcode.com/openeuler/ubs-io/blob/279f063d2662e94806f897c4828cdabce340279e/ubsio-boostio/src/underfs/local_system.cpp#L384)
 
 UBSIO `release/1.3` 的 `FileSystemFactory` 注册了 `local`。`LocalSystem` 对 Key 取 SHA-256，使用 2 位和 3 位十六进制前缀建立两层目录，按原长度写入 Value。应用常驻文件索引为 **0 B/Key**，文件尾为 **0 B**。页面按配置容量、4 KiB 数据块和两级目录占用估算盘满 Key 数。该后端没有内置容量配额或淘汰高水位。磁盘 inode、内核 dentry 和临时 I/O 缓冲区另计。[后端注册](https://gitcode.com/openeuler/ubs-io/blob/ac2485528f6a33e7ad579ad3cbc0234b4c151a74/ubsio-boostio/src/underfs/file_system_factory.h#L50) · [写入与路径生成](https://gitcode.com/openeuler/ubs-io/blob/ac2485528f6a33e7ad579ad3cbc0234b4c151a74/ubsio-boostio/src/underfs/local_system.cpp#L126)。
 
@@ -253,8 +255,8 @@ node scripts/layout-probe.mjs check ubsio /tmp/ubsio-layout.txt
 
 | 组件 | 预算基线环境 | 探针记录参考 | 备注 |
 | --- | --- | --- | --- |
-| MemCache | AArch64 · glibc 2.35 · libstdc++ ABI 0 | [x86-64 探针记录](evidence/latest/memcache-46092f2a-x86_64-abi0.layout) | x86-64 下 `MmcMemObjMeta` 为 120 B，[AArch64 编译结果](evidence/latest/memcache-46092f2a-aarch64-abi0.sizeof)为 128 B |
-| UBSIO | x86-64 · glibc 2.43 · libstdc++ ABI 1 | [x86-64 探针记录](evidence/latest/ubsio-3e66890d-x86_64-abi1.layout) | 对应 `ubsio-boostio` LocalFS 与 WCache 结构 |
+| MemCache | AArch64 · glibc 2.35 · libstdc++ ABI 0 | [x86-64 探针记录](evidence/latest/memcache-5c6f24a3-x86_64-abi0.layout) | x86-64 下 `MmcMemObjMeta` 为 136 B，[AArch64 编译结果](evidence/latest/memcache-5c6f24a3-aarch64-abi0.sizeof)为 144 B |
+| UBSIO | x86-64 · glibc 2.43 · libstdc++ ABI 1 | [x86-64 探针记录](evidence/latest/ubsio-279f063d-x86_64-abi1.layout) | 对应 `ubsio-boostio` LocalFS 与 WCache 结构 |
 
 ## 许可与致谢
 

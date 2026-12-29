@@ -1,17 +1,17 @@
 {
   "memcacheHeap": {
-    "revision": "46092f2a069804f6369960e57baf4cb4d8a9ad63",
+    "revision": "5c6f24a39991ff51c3fe92263cb6742f40395490",
     "abi": "Linux x86-64 · glibc 2.43 · libstdc++ ABI 0",
     "keyLength": 156,
     "shards": 16,
     "samples": [
-      {"keys": 6400, "buckets": 8656, "metaBytes": 3858640, "localBytes": 2150400, "sharedLocalBytes": 2457600, "backendLocalBytes": 2457600},
-      {"keys": 100000, "buckets": 164368, "metaBytes": 60515744, "localBytes": 33600000, "sharedLocalBytes": 38400000, "backendLocalBytes": 38400000}
+      {"keys": 6400, "buckets": 8656, "metaBytes": 4063728, "localBytes": 2150400, "sharedLocalBytes": 2457600, "backendLocalBytes": 2457600},
+      {"keys": 100000, "buckets": 164368, "metaBytes": 63716000, "localBytes": 33600000, "sharedLocalBytes": 38400000, "backendLocalBytes": 38400000}
     ]
   },
   "localFsIndex": {
-    "revision": "3e66890db7f3981ac1e2abc429f6c9cef7a0d3b9",
-    "sourceTree": "ab82c3c3c830bced1d413e2b4ecfc8b79e825c1f",
+    "revision": "279f063d2662e94806f897c4828cdabce340279e",
+    "sourceTree": "fc153b246b12dc6da28620da833c94130256515c",
     "abi": "Linux x86-64 · glibc 2.43 · libstdc++ ABI 1",
     "keyLength": 156,
     "samples": [
